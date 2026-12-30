@@ -54,7 +54,9 @@ public class RetryMemoryTest {
         assertNull(memory.retryTarget(ERROR, RetryMemory.RETRY_LINK));
 
         assertTrue(RetryMemory.isRaptPage("https://raptcards.com/e/tok?x=1"));
-        assertTrue(RetryMemory.isRaptPage("https://shop.raptcards.com/"));
+        assertFalse(RetryMemory.isRaptPage("https://shop.raptcards.com/"));
+        assertFalse(RetryMemory.isRaptPage("https://.raptcards.com/"));
+        assertFalse(RetryMemory.isRaptPage("https://evil.example\\@raptcards.com/c/abc"));
         assertFalse(RetryMemory.isRaptPage("http://raptcards.com/c/abc"));
         assertFalse(RetryMemory.isRaptPage("https://user@raptcards.com/c/abc"));
         assertFalse(RetryMemory.isRaptPage("https://raptcards.com.evil.example/"));

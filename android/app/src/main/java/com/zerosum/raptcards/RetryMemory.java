@@ -1,8 +1,5 @@
 package com.zerosum.raptcards;
 
-import java.net.URI;
-import java.net.URISyntaxException;
-
 /**
  * Remembers the last Rapt page the WebView tried to open, so "Try again" on the bundled error page
  * returns to that page (for example a scanned card) instead of the home page.
@@ -13,7 +10,7 @@ import java.net.URISyntaxException;
 public final class RetryMemory {
 
     /** The link on the bundled error page. A tap on it is the retry request. */
-    public static final String RETRY_LINK = "https://" + DeepLinkRouter.HOST + "/";
+    public static final String RETRY_LINK = SiteUrl.ORIGIN + "/";
 
     private final String errorPageUrl;
     private String destination;
@@ -52,11 +49,6 @@ public final class RetryMemory {
     }
 
     static boolean isRaptPage(String url) {
-        try {
-            final URI uri = new URI(url);
-            return uri.getRawUserInfo() == null && IntentLinkPolicy.isInAppUrl(uri.getScheme(), uri.getHost());
-        } catch (URISyntaxException e) {
-            return false;
-        }
+        return SiteUrl.isSite(url);
     }
 }

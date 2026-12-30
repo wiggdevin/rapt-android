@@ -69,10 +69,20 @@ test("only the launcher activity is exported and the file provider is private", 
   assert.match(exported[0], /android:launchMode="singleTask"/);
 });
 
+test("the activity has its own task affinity", () => {
+  const [activity] = elements("activity");
+  assert.equal(attr(activity, "taskAffinity"), "");
+});
+
+test("the file provider shares only the camera capture folder", () => {
+  const xml = read("android/app/src/main/res/xml/file_paths.xml").replace(/<!--[\s\S]*?-->/g, "");
+  const shared = [...xml.matchAll(/<([a-z-]+-path)\b[^>]*\bpath="([^"]*)"/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(shared, [["external-files-path", "Pictures/"]]);
+});
+
 test("the in-process link rules match the manifest", () => {
+  const site = read("android/app/src/main/java/com/zerosum/raptcards/SiteUrl.java");
+  assert.match(site, /HOST = "raptcards\.com"/);
   const router = read("android/app/src/main/java/com/zerosum/raptcards/DeepLinkRouter.java");
-  assert.match(router, /HOST = "raptcards\.com"/);
-  assert.match(router, /PATH_PREFIXES = \{ "\/c\/", "\/e\/" \}/);
-  const activity = read("android/app/src/main/java/com/zerosum/raptcards/MainActivity.java");
-  assert.match(activity, /registerPlugin\(RaptShellPlugin\.class\);\s*super\.onCreate/);
+  assert.ok(router.includes('/(?:c|e)/[A-Za-z0-9_-]{1,128}'), "router pattern must cover exactly /c/ and /e/");
 });

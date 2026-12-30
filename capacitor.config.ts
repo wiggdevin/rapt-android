@@ -14,7 +14,8 @@ const config: CapacitorConfig = {
     url: "https://raptcards.com",
     androidScheme: "https",
     cleartext: false,
-    allowNavigation: ["raptcards.com", "*.raptcards.com"],
+    // No allowNavigation: every entry there is also an origin allowed to call the native bridge.
+    // The server URL's own origin is the only one, and RaptShellPlugin decides navigation.
     errorPath: "offline.html",
   },
   android: {

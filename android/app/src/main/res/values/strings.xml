@@ -2,6 +2,4 @@
 <resources>
     <string name="app_name">Rapt cARds</string>
     <string name="title_activity_main">Rapt cARds</string>
-    <string name="package_name">com.zerosum.raptcards</string>
-    <string name="custom_url_scheme">com.zerosum.raptcards</string>
 </resources>

@@ -1,22 +1,30 @@
 package com.zerosum.raptcards;
 
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.util.Locale;
+import java.util.Collections;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Decides which incoming links the shell loads inside its WebView.
  *
- * <p>Pure Java on purpose (no Android classes) so the rules run as plain JVM unit tests. The same
- * rules are declared to Android in the manifest's verified App Links intent filter; this class is
- * the second, in-process check so a crafted intent can never steer the WebView off raptcards.com.
+ * <p>Pure Java on purpose (no Android classes) so the rules run as plain JVM unit tests. The
+ * manifest's verified App Links filter is the coarse rule; this is the exact one, so a crafted
+ * intent can never steer the WebView anywhere but a card or entitlement page.
  */
 public final class DeepLinkRouter {
 
-    public static final String HOST = "raptcards.com";
+    /**
+     * The only accepted shape: {@code /c/<code>} or {@code /e/<code>}, one segment. Encoded bytes
+     * (so no {@code %2e} dot segments), dots, extra segments and a trailing slash all fail. The
+     * {@code /c/} and {@code /e/} prefixes must match the manifest intent filter.
+     */
+    static final Pattern LINK = Pattern.compile("^https://raptcards\\.com(?::443)?(/(?:c|e)/[A-Za-z0-9_-]{1,128})(?:\\?([^#]*))?(?:#.*)?$");
 
-    /** Card scan links and entitlement links. Must match the manifest intent filter. */
-    static final String[] PATH_PREFIXES = { "/c/", "/e/" };
+    /** Query keys carried into the WebView. Empty: the query is dropped. The fragment always is. */
+    static final Set<String> ALLOWED_QUERY_KEYS = Collections.emptySet();
+
+    private static final Pattern QUERY_VALUE = Pattern.compile("^[A-Za-z0-9._~-]{0,128}$");
 
     private DeepLinkRouter() {}
 
@@ -25,51 +33,41 @@ public final class DeepLinkRouter {
      *     card or entitlement link.
      */
     public static String resolve(String rawUrl) {
-        if (rawUrl == null || rawUrl.isEmpty() || rawUrl.length() > 2048) {
-            return null;
-        }
-        final URI uri;
-        try {
-            uri = new URI(rawUrl);
-        } catch (URISyntaxException e) {
-            return null;
-        }
-        if (uri.isOpaque() || uri.getScheme() == null || uri.getHost() == null) {
-            return null;
-        }
-        if (!"https".equals(uri.getScheme().toLowerCase(Locale.ROOT))) {
-            return null;
-        }
-        if (!HOST.equals(uri.getHost().toLowerCase(Locale.ROOT))) {
-            return null;
-        }
-        if (uri.getRawUserInfo() != null) {
-            return null;
-        }
-        if (uri.getPort() != -1 && uri.getPort() != 443) {
-            return null;
-        }
-        final String path = uri.normalize().getRawPath();
-        if (path == null || !path.equals(uri.getRawPath())) {
-            // Reject dot segments such as /c/../admin instead of guessing what they mean.
-            return null;
-        }
-        for (String prefix : PATH_PREFIXES) {
-            if (path.startsWith(prefix) && path.length() > prefix.length()) {
-                return rebuild(uri, path);
-            }
-        }
-        return null;
+        return resolve(rawUrl, ALLOWED_QUERY_KEYS);
     }
 
-    private static String rebuild(URI uri, String path) {
-        StringBuilder out = new StringBuilder("https://").append(HOST).append(path);
-        if (uri.getRawQuery() != null) {
-            out.append('?').append(uri.getRawQuery());
+    static String resolve(String rawUrl, Set<String> allowedQueryKeys) {
+        if (!SiteUrl.isPlain(rawUrl) || rawUrl.length() > 2048) {
+            return null;
         }
-        if (uri.getRawFragment() != null) {
-            out.append('#').append(uri.getRawFragment());
+        final Matcher m = LINK.matcher(rawUrl);
+        if (!m.matches()) {
+            return null;
+        }
+        final StringBuilder out = new StringBuilder(SiteUrl.ORIGIN).append(m.group(1));
+        final String query = keepAllowed(m.group(2), allowedQueryKeys);
+        if (!query.isEmpty()) {
+            out.append('?').append(query);
         }
         return out.toString();
+    }
+
+    private static String keepAllowed(String rawQuery, Set<String> allowedKeys) {
+        if (rawQuery == null || rawQuery.isEmpty() || allowedKeys.isEmpty()) {
+            return "";
+        }
+        final StringBuilder kept = new StringBuilder();
+        for (String pair : rawQuery.split("&")) {
+            final int eq = pair.indexOf('=');
+            final String key = eq < 0 ? pair : pair.substring(0, eq);
+            final String value = eq < 0 ? "" : pair.substring(eq + 1);
+            if (allowedKeys.contains(key) && QUERY_VALUE.matcher(value).matches()) {
+                if (kept.length() > 0) {
+                    kept.append('&');
+                }
+                kept.append(key).append('=').append(value);
+            }
+        }
+        return kept.toString();
     }
 }

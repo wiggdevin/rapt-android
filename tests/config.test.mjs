@@ -13,8 +13,16 @@ test("the shell wraps raptcards.com over HTTPS only", () => {
   assert.equal(config.android?.allowMixedContent, false);
 });
 
-test("in-app navigation stays on raptcards.com", () => {
-  assert.deepEqual(config.server?.allowNavigation, ["raptcards.com", "*.raptcards.com"]);
+test("no extra origin can reach the native bridge", () => {
+  // Capacitor adds every allowNavigation entry to the bridge's origin allow-list.
+  assert.deepEqual(config.server?.allowNavigation ?? [], []);
+  assert.doesNotMatch(JSON.stringify(config), /\*/, "no wildcard anywhere in the config");
+});
+
+test("no Capacitor plugin is installed beyond the runtime", () => {
+  // A plugin is callable from the page. Add one only with the page that calls it named in README.md.
+  const { dependencies } = JSON.parse(read("package.json"));
+  assert.deepEqual(Object.keys(dependencies).sort(), ["@capacitor/android", "@capacitor/core"]);
 });
 
 test("release builds cannot be inspected and handle edge-to-edge", () => {
@@ -43,7 +51,7 @@ test("the error page retries through the one link the shell intercepts", () => {
   const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
   assert.deepEqual(hrefs, ["https://raptcards.com/"]);
   const memory = read("android/app/src/main/java/com/zerosum/raptcards/RetryMemory.java");
-  assert.match(memory, /RETRY_LINK = "https:\/\/" \+ DeepLinkRouter\.HOST \+ "\/"/);
+  assert.match(memory, /RETRY_LINK = SiteUrl\.ORIGIN \+ "\/"/);
   assert.match(html, /navigator\.onLine/);
 });
 

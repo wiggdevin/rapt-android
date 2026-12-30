@@ -8,6 +8,6 @@
 
 - Gate before every pull request: `npm run typecheck && npm test && npm run build`. CI also runs the Gradle unit tests, lint and builds.
 - `capacitor.config.ts` is the source of truth; `npm run build` copies it into `android/`. Do not hand-edit generated files (`capacitor.settings.gradle`, `app/capacitor.build.gradle`).
-- App Link paths live in three places that must agree: `AndroidManifest.xml`, `DeepLinkRouter.java` and `scripts/verify-apk.mjs`. The tests fail if they drift.
+- App Link paths live in three places that must agree: `AndroidManifest.xml`, `DeepLinkRouter.java` and `scripts/verify-apk.mjs`. Every link, navigation or camera rule is a pure-Java class with a decision-table test. The tests fail if they drift.
 - No drawn graphics: icons and splash come from `resources/icon.png` through `npm run assets`. No SVG, vector or shape drawables.
 - Release steps and the secrets the protected environment needs: `docs/RELEASE.md`.

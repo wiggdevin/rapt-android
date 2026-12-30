@@ -56,11 +56,15 @@ test("the release workflow signs only inside the protected environment", () => {
   assert.doesNotMatch(release, /run: .*\$\{\{\s*secrets\./);
 });
 
-test("native code exposes no JavaScript-callable methods and refuses non-Scene-Viewer intents", () => {
-  const plugin = read("android/app/src/main/java/com/zerosum/raptcards/RaptShellPlugin.java");
+// Drift guards for the Android-side wiring, which JVM tests cannot reach. The rules themselves are
+// covered by the decision tables in android/app/src/test.
+test("native wiring: no JavaScript-callable methods, no page-built intents, link stripped before super", () => {
+  const java = (/** @type {string} */ name) => read(`android/app/src/main/java/com/zerosum/raptcards/${name}.java`);
+  const plugin = java("RaptShellPlugin");
   assert.doesNotMatch(plugin, /@PluginMethod/);
-  assert.match(plugin, /IntentLinkPolicy\.isSceneViewer/);
-  assert.match(plugin, /intent\.setComponent\(null\)/);
-  assert.match(plugin, /intent\.setSelector\(null\)/);
-  assert.match(plugin, /DeepLinkRouter\.resolve/);
+  assert.doesNotMatch(plugin, /Intent\.parseUri|putExtra|return null;\s*\/\/ Not ours/);
+  const activity = java("MainActivity");
+  const order = ["takeLink(getIntent())", "registerPlugin(RaptShellPlugin.class)", "super.onCreate(savedInstanceState)", "new RaptWebChromeClient(", "setGeolocationEnabled(false)"].map((x) => activity.indexOf(x));
+  assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), `unexpected order ${order}`);
+  assert.match(activity, /takeLink\(intent\);\s*super\.onNewIntent/);
 });
