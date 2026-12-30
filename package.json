@@ -1,0 +1,21 @@
+{
+  "name": "@rapt/android",
+  "version": "0.1.0",
+  "description": "Rapt AR Cards — Thin native Android shell wrapping raptcards.com Web AR & storefront via Capacitor",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "verify": "node -e \"import('./capacitor.config.mjs').then((m) => { if (!m.default.appId || !m.default.server?.url?.startsWith('https://raptcards.com')) process.exit(1); console.log('Android shell config OK:', m.default.appId, m.default.server.url); })\""
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/camera": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/haptics": "^7.0.0",
+    "@capacitor/share": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}
