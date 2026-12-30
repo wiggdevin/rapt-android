@@ -5,7 +5,16 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "verify": "node -e \"import('./capacitor.config.mjs').then((m) => { if (!m.default.appId || !m.default.server?.url?.startsWith('https://raptcards.com')) process.exit(1); console.log('Android shell config OK:', m.default.appId, m.default.server.url); })\""
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "build": "cap sync android",
+    "verify": "npm run typecheck && npm test && npm run build",
+    "assets": "python3 scripts/generate-android-assets.py",
+    "assetlinks": "node scripts/assetlinks.mjs",
+    "android:test": "cd android && ./gradlew testDebugUnitTest",
+    "android:lint": "cd android && ./gradlew lintDebug",
+    "android:debug": "cd android && ./gradlew assembleDebug",
+    "android:bundle": "cd android && ./gradlew bundleRelease"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",
@@ -16,6 +25,12 @@
     "@capacitor/share": "^7.0.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.0.0"
+    "@capacitor/cli": "^7.0.0",
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.18"
   }
 }
