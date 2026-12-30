@@ -22,15 +22,29 @@ test("release builds cannot be inspected and handle edge-to-edge", () => {
   assert.equal(config.android?.adjustMarginsForEdgeToEdge, "auto");
 });
 
+test("page console output and URLs never reach Logcat", () => {
+  assert.equal(config.loggingBehavior, "none");
+  assert.equal(config.android?.loggingBehavior, "none");
+});
+
 test("the bundled fallback pages exist and load nothing remote", () => {
   assert.equal(config.webDir, "www");
   assert.equal(config.server?.errorPath, "offline.html");
   for (const page of ["www/index.html", "www/offline.html"]) {
     assert.ok(existsSync(`${root}${page}`), `${page} is missing`);
     const html = read(page);
-    assert.doesNotMatch(html, /<script|<svg|<img|<link|url\(/i, `${page} must be plain text and inline styles`);
+    assert.doesNotMatch(html, /<script[^>]*\ssrc=|<svg|<img|<link|<iframe|url\(|fetch\(|XMLHttpRequest|import\(/i, `${page} must be plain text, inline styles and inline script only`);
     assert.doesNotMatch(html, /http:\/\//, `${page} must not use cleartext links`);
   }
+});
+
+test("the error page retries through the one link the shell intercepts", () => {
+  const html = read("www/offline.html");
+  const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(hrefs, ["https://raptcards.com/"]);
+  const memory = read("android/app/src/main/java/com/zerosum/raptcards/RetryMemory.java");
+  assert.match(memory, /RETRY_LINK = "https:\/\/" \+ DeepLinkRouter\.HOST \+ "\/"/);
+  assert.match(html, /navigator\.onLine/);
 });
 
 test("package scripts cover the gate run before every upload", () => {

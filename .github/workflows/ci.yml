@@ -52,11 +52,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@d9d69bd53b82c40a04b07db222e699e178d0a04e # v6.5.0
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - name: Unit tests, lint, debug APK and unsigned release bundle
+      - name: Unit tests, lint, debug APK, unsigned release APK and bundle
         working-directory: android
-        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug bundleRelease
-      - name: Verify the built APK (package, SDK levels, App Links, permissions)
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
+      - name: Verify the debug APK (package, SDK levels, App Links, permissions)
         run: node scripts/verify-apk.mjs android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify the release APK (same contract, and not debuggable)
+        run: node scripts/verify-apk.mjs --release android/app/build/outputs/apk/release/app-release-unsigned.apk
       - name: The CI bundle must be unsigned (signing material exists only in the release environment)
         run: |
           if unzip -l android/app/build/outputs/bundle/release/app-release.aab | grep -E 'META-INF/.*\.(RSA|DSA|EC)$'; then

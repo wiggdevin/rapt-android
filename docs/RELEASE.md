@@ -10,19 +10,26 @@ These steps need the Google Play developer account and repository admin rights. 
 
 1. Create the app with package name `com.zerosum.raptcards` and enrol in Play App Signing (the default).
 2. Upload the store listing icon from `resources/play-store-icon-512.png`.
-3. Declare camera use in the Data safety form. The shell itself collects nothing; the camera feeds the on-device AR view.
+3. Fill in the Data safety form for the whole experience, not only the wrapper. The app loads the `raptcards.com` storefront, so the declaration must cover everything the site collects through it: account details (name, email), order and delivery details, purchase history and payment information handled by the payment processor, plus any analytics or diagnostics the site runs. Take the list from the site's privacy policy and link that policy in the listing. The native shell adds nothing of its own: it has no analytics, stores no account data, and uses the camera only for the live AR view on the device.
 4. The first bundle for a new app must be uploaded by hand in the Play Console. After that the workflow can upload.
 
 ### 2. Upload key
 
-Create the upload keystore on a trusted machine, never in this repository:
+Create the upload keystore on a trusted machine, never in this repository. Run this in a directory outside any git checkout:
 
 ```
 keytool -genkeypair -v -keystore upload.jks -alias rapt-upload -keyalg RSA -keysize 4096 -validity 10000
-base64 -w0 upload.jks
 ```
 
-Keep `upload.jks` in the password manager and the offline backup.
+Send it straight into the environment secret. This never prints the keystore, and works on macOS and Linux (create the `play-release` environment in step 3 first):
+
+```
+base64 < upload.jks | tr -d '\n' | gh secret set RAPT_UPLOAD_KEYSTORE_BASE64 --env play-release --repo wiggdevin/rapt-android
+```
+
+Set the three other signing secrets the same way with `gh secret set NAME --env play-release --repo wiggdevin/rapt-android`, which prompts for the value without echoing it.
+
+Custody: the keystore file and its passwords live in one place, the company password manager entry "Rapt Android upload key". Move `upload.jks` into that entry as an attachment and delete the local copy. Do not keep copies on laptops, drives or chat. If the upload key is lost or exposed, Play App Signing lets you register a new one through Play Console support.
 
 ### 3. GitHub protected environment
 
@@ -63,7 +70,9 @@ Until this file is live, links still open in the browser and the app works when 
 4. The workflow runs typecheck, tests, lint and unit tests, builds the signed bundle, checks the signature and attaches the `.aab` as an artifact.
 5. With upload on, the bundle goes to the chosen track. Tags upload to `internal` as a `draft`. Promote it in the Play Console after testing.
 
-`versionCode` is the workflow run number plus the offset, so it rises on every run without a commit.
+`versionCode` is the workflow run number plus the offset, so it rises on every new run without a commit.
+
+Do not use **Re-run jobs** on a release run. A re-run keeps the same run number and so the same `versionCode`, which Play rejects once that code has been uploaded. The workflow refuses re-runs for this reason. If a run fails, fix the cause and start a new run (a fresh dispatch, or a new tag).
 
 ## Checks before promoting to production
 

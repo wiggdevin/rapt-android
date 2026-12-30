@@ -21,5 +21,5 @@ export const trackedFiles = () =>
 export function pngSize(rel) {
   const b = readBytes(rel);
   if (b.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw new Error(`${rel} is not a PNG`);
-  return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  return { width: b.readUInt32BE(16), height: b.readUInt32BE(20), bitDepth: b[24], colorType: b[25] };
 }

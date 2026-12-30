@@ -8,6 +8,8 @@ const config: CapacitorConfig = {
   appId: "com.zerosum.raptcards",
   appName: "Rapt cARds",
   webDir: "www",
+  // Never forward page console output or URLs to Logcat: a card page URL contains the card code.
+  loggingBehavior: "none",
   server: {
     url: "https://raptcards.com",
     androidScheme: "https",
@@ -16,6 +18,7 @@ const config: CapacitorConfig = {
     errorPath: "offline.html",
   },
   android: {
+    loggingBehavior: "none",
     allowMixedContent: false,
     captureInput: true,
     webContentsDebuggingEnabled: false,

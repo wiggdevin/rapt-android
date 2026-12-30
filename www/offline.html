@@ -3,13 +3,33 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Rapt cARds: no connection</title>
+  <title>Rapt cARds: page did not load</title>
 </head>
 <body style="background:#ffffff;color:#080c14;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;">
   <main style="text-align:center;padding:24px;max-width:28rem;">
-    <h1>You are offline</h1>
-    <p>Rapt cARds needs an internet connection to open your card.</p>
-    <p><a href="https://raptcards.com" style="color:#c62828;font-weight:600;">Try again</a></p>
+    <h1 id="title">This page did not load</h1>
+    <p id="detail">Check your internet connection, then try again.</p>
+    <!-- The shell intercepts this exact link and reopens the page that failed (for example your card). -->
+    <p><a href="https://raptcards.com/" style="color:#c62828;font-weight:600;">Try again</a></p>
   </main>
+  <script>
+    // Capacitor shows this page for a lost connection and for a server error. Say which.
+    (function () {
+      var title = document.getElementById("title");
+      var detail = document.getElementById("detail");
+      function render() {
+        if (navigator.onLine === false) {
+          title.textContent = "You are offline";
+          detail.textContent = "Rapt cARds needs an internet connection to open your card. Reconnect, then try again.";
+        } else {
+          title.textContent = "This page did not load";
+          detail.textContent = "You are connected, so the problem is on our side or the link is no longer valid. Try again in a moment.";
+        }
+      }
+      render();
+      window.addEventListener("online", render);
+      window.addEventListener("offline", render);
+    })();
+  </script>
 </body>
 </html>

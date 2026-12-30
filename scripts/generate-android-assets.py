@@ -69,7 +69,8 @@ def main() -> None:
 
     save(on_white(art, (480, 320), round(320 * SPLASH_ART_SCALE)), "drawable/splash.png")
     # Google Play store listing icon (512x512, uploaded in the Play Console, not packaged).
-    art.resize((512, 512), Image.LANCZOS).save(ROOT / "resources" / "play-store-icon-512.png", optimize=True)
+    # Google asks for a 32-bit PNG, so keep an alpha channel even though the artwork is opaque.
+    art.resize((512, 512), Image.LANCZOS).convert("RGBA").save(ROOT / "resources" / "play-store-icon-512.png", optimize=True)
     print("resources/play-store-icon-512.png  512x512")
 
 

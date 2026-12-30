@@ -41,6 +41,11 @@ jobs:
       RAPT_VERSION_CODE_OFFSET: ${{ vars.RAPT_VERSION_CODE_OFFSET || '0' }}
       HAS_PLAY_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
+      - name: Refuse re-runs (a re-run would reuse this run's versionCode)
+        if: ${{ github.run_attempt > 1 }}
+        run: |
+          echo "::error::Re-running reuses versionCode. Start a new run of this workflow instead (docs/RELEASE.md)."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -92,7 +97,10 @@ jobs:
           RAPT_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.RAPT_UPLOAD_KEYSTORE_PASSWORD }}
           RAPT_UPLOAD_KEY_ALIAS: ${{ secrets.RAPT_UPLOAD_KEY_ALIAS }}
           RAPT_UPLOAD_KEY_PASSWORD: ${{ secrets.RAPT_UPLOAD_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon testReleaseUnitTest lintRelease bundleRelease
+        run: ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease bundleRelease
+
+      - name: Verify the release APK built from the same sources (package, SDK levels, App Links, permissions, not debuggable)
+        run: node scripts/verify-apk.mjs --release android/app/build/outputs/apk/release/app-release.apk
 
       - name: The bundle must be signed
         run: |

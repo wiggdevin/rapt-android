@@ -3,8 +3,10 @@ package com.zerosum.raptcards;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
+import android.webkit.WebView;
 import com.getcapacitor.Logger;
 import com.getcapacitor.Plugin;
+import com.getcapacitor.WebViewListener;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.net.URISyntaxException;
 
@@ -14,6 +16,8 @@ import java.net.URISyntaxException;
  * <ul>
  *   <li>App Links: a verified {@code https://raptcards.com/c/*} or {@code /e/*} link opens that
  *       exact page in the WebView, on cold start and when the app is already running.
+ *   <li>Retry: "Try again" on the bundled error page reopens the page that failed, so a scanned
+ *       card is not lost when the connection drops.
  *   <li>AR fallback: Scene Viewer {@code intent://} links from the web player are launched
  *       natively; every other {@code intent:} link is refused.
  * </ul>
@@ -23,6 +27,21 @@ public class RaptShellPlugin extends Plugin {
 
     private static final String TAG = "RaptShell";
     private static final String EXTRA_FALLBACK_URL = "browser_fallback_url";
+
+    private RetryMemory retryMemory;
+
+    @Override
+    public void load() {
+        retryMemory = new RetryMemory(bridge.getErrorUrl());
+        bridge.addWebViewListener(
+            new WebViewListener() {
+                @Override
+                public void onPageStarted(WebView webView) {
+                    retryMemory.onPageStarted(webView.getUrl());
+                }
+            }
+        );
+    }
 
     @Override
     protected void handleOnNewIntent(Intent intent) {
@@ -39,7 +58,15 @@ public class RaptShellPlugin extends Plugin {
 
     @Override
     public Boolean shouldOverrideLoad(Uri url) {
-        if (url == null || !"intent".equalsIgnoreCase(url.getScheme())) {
+        if (url == null) {
+            return null;
+        }
+        if (!"intent".equalsIgnoreCase(url.getScheme())) {
+            final String retry = retryTarget(url);
+            if (retry != null) {
+                loadInWebView(retry);
+                return true;
+            }
             // Not ours: let Capacitor apply its normal allowNavigation rules.
             return null;
         }
@@ -71,6 +98,13 @@ public class RaptShellPlugin extends Plugin {
         }
         openFallback(fallback);
         return true;
+    }
+
+    private String retryTarget(Uri requested) {
+        if (retryMemory == null || bridge == null || bridge.getWebView() == null) {
+            return null;
+        }
+        return retryMemory.retryTarget(bridge.getWebView().getUrl(), requested.toString());
     }
 
     private void openFallback(String fallback) {
