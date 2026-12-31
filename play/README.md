@@ -30,7 +30,7 @@ Remove any line that is not true on the day it is submitted.
 | "Point your phone at the card and the picture ... comes to life" | Confirmed on a phone, in the app, with a launch card. |
 | "You do not need to sign up or enter any details to watch" | Still true of the site. |
 | "Browse the cards and order a printed one" | The storefront and checkout are live. |
-| "If you choose to add a photo ... it is uploaded" | Photo personalization is live. If it is not, remove the sentence. |
+| "If you choose to add a photo ... it is uploaded and may be stored" | Photo personalization is live. If it is not, remove the sentence. |
 | "Scenes that open in Google Scene Viewer ..." | At least one launch card uses it. If none does, remove both sentences. |
 
 The listing does not say that camera images stay on the phone. The website's code decides that, so it can be added once the player that ships has been checked, and only about the live AR view.

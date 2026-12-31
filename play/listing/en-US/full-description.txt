@@ -10,7 +10,7 @@ Send one
 Browse the cards and order a printed one for someone you love.
 
 Your camera
-The camera is used to find the card and place the show on it. If you choose to add a photo to a personalized card, you pick it or take it yourself, and it is uploaded to make your card. The app does not ask for your microphone or your location.
+The camera is used to find the card and place the show on it. If you choose to add a photo to a personalized card, you pick it or take it yourself, and it is uploaded and may be stored to make your card. The app does not ask for your microphone or your location.
 
 What you need
 A Rapt card or a card link, an internet connection and a phone with a camera. Scenes that open in Google Scene Viewer can be viewed in 3D on most phones. Placing them in your room in AR needs a phone that supports ARCore.
