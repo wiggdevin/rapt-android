@@ -15,6 +15,8 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -24,8 +26,12 @@ import org.junit.runner.RunWith;
 @SdkSuppress(minSdkVersion = 26)
 public class RetryPageTest {
 
-    /** An overlay every emulator image carries; the shell may switch it on. */
-    private static final String OVERLAY = "com.android.internal.display.cutout.emulation.corner";
+    /** Two cutout overlays every emulator image carries; the shell may switch them on. */
+    private static final String CORNER = "com.android.internal.display.cutout.emulation.corner";
+    private static final String DOUBLE = "com.android.internal.display.cutout.emulation.double";
+    /** The line `cmd overlay list` prints for a cutout overlay that is on. */
+    private static final Pattern CUTOUT_ON =
+        Pattern.compile("^\\[x\\] (com\\.android\\.internal\\.display\\.cutout\\.emulation\\.\\S+)$", Pattern.MULTILINE);
     /** ActivityInfo.CONFIG_ASSETS_PATHS: an overlay was laid over Android's resources. */
     private static final int THEME_CHANGED = 0x80000000;
 
@@ -88,7 +94,9 @@ public class RetryPageTest {
     public void aThemeChangeByAndroidKeepsTheScreenAndItsPage() throws IOException {
         final MainActivity screen = shell.launch(DeviceShell.launcher());
         shell.awaitRetryPage(1);
-        shell.openSitePage("<script>window.kept = 1</script>");
+        shell.openSitePage("");
+        // Set after the load, so that loading the page again would not put it back.
+        shell.evaluate("window.kept = 1");
         final AtomicReference<Configuration> last = new AtomicReference<>(shell.onMain(() -> new Configuration(screen.getResources().getConfiguration())));
         final AtomicInteger themes = new AtomicInteger();
         // Told only when the screen takes the change itself. A rebuilt screen is never told.
@@ -101,15 +109,26 @@ public class RetryPageTest {
             return null;
         });
 
-        DeviceShell.shellCommand("cmd overlay enable-exclusive --category " + OVERLAY);
+        // A developer's own device may have a cutout on already: use another, then put theirs back.
+        final String theirs = cutoutThatIsOn();
+        final String ours = CORNER.equals(theirs) ? DOUBLE : CORNER;
+        DeviceShell.shellCommand("cmd overlay enable-exclusive --category " + ours);
         try {
             shell.await("the screen to take the theme change", () -> themes.get() > 0);
+            assertEquals(ours, cutoutThatIsOn());
             assertSame(screen, shell.activity());
             assertEquals("1", shell.evaluate("window.kept"));
         } finally {
-            DeviceShell.shellCommand("cmd overlay disable " + OVERLAY);
+            DeviceShell.shellCommand(theirs == null ? "cmd overlay disable " + ours : "cmd overlay enable-exclusive --category " + theirs);
         }
         // Seen out, so that it does not arrive during the next test.
         shell.await("the screen to take the theme change back", () -> themes.get() > 1);
+        assertEquals(theirs, cutoutThatIsOn());
+    }
+
+    /** The cutout overlay that is on, or null. */
+    private static String cutoutThatIsOn() throws IOException {
+        final Matcher on = CUTOUT_ON.matcher(DeviceShell.shellCommand("cmd overlay list android"));
+        return on.find() ? on.group(1) : null;
     }
 }

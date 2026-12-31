@@ -92,7 +92,7 @@ final class DeviceShell extends ExternalResource {
             final MainActivity created = (MainActivity) changed;
             final Configuration now = new Configuration(created.getResources().getConfiguration());
             if (!screenAskedFor) {
-                rebuilt = "Android rebuilt the screen during the test (configuration change 0x"
+                rebuilt = "Android rebuilt the screen during the test (configuration changed since the old screen was built: 0x"
                     + Integer.toHexString(builtWith == null ? 0 : builtWith.diff(now)) + ")";
             }
             screenAskedFor = false;
