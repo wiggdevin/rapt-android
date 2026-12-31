@@ -6,9 +6,11 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.net.http.SslError;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -27,6 +29,9 @@ import androidx.webkit.ProxyConfig;
 import androidx.webkit.ProxyController;
 import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
@@ -50,6 +55,9 @@ import org.junit.rules.ExternalResource;
  * test may move the proxy to its own server on the device. Only the WebView is cut off, not the rest
  * of the emulator. The app's own WebViewClient keeps doing the work: the recorder around it notes
  * what it was asked, and where a test serves a page or file, stands in for the network.
+ *
+ * <p>Only {@link #launch} and {@link #recreate} may build a screen. When Android rebuilds one on its
+ * own, the test's page, recorder and counts go with the old screen, so the test fails and says so.
  */
 final class DeviceShell extends ExternalResource {
 
@@ -67,6 +75,13 @@ final class DeviceShell extends ExternalResource {
     private volatile Recorder recorder;
     private volatile boolean resumed;
 
+    /** Set by the calls that build a screen on purpose. */
+    private volatile boolean screenAskedFor;
+    /** Why the test can no longer trust what it sees: Android rebuilt the screen. */
+    private volatile String rebuilt;
+    /** What the current screen was built with. Main thread only. */
+    private Configuration builtWith;
+
     private final ActivityLifecycleCallback watcher = (Activity changed, Stage stage) -> {
         if (!(changed instanceof MainActivity)) {
             return;
@@ -75,6 +90,13 @@ final class DeviceShell extends ExternalResource {
             // Straight after onCreate, in the same main thread message, so no WebView callback has
             // run yet and the recorder sees every one.
             final MainActivity created = (MainActivity) changed;
+            final Configuration now = new Configuration(created.getResources().getConfiguration());
+            if (!screenAskedFor) {
+                rebuilt = "Android rebuilt the screen during the test (configuration change 0x"
+                    + Integer.toHexString(builtWith == null ? 0 : builtWith.diff(now)) + ")";
+            }
+            screenAskedFor = false;
+            builtWith = now;
             final WebView webView = created.getBridge().getWebView();
             resumed = false;
             recorder = new Recorder(webView.getWebViewClient(), created.getBridge().getErrorUrl());
@@ -112,9 +134,11 @@ final class DeviceShell extends ExternalResource {
         final MainActivity open = activity;
         if (open != null) {
             instrumentation.runOnMainSync(open::finishAndRemoveTask);
-            await("the app to close", open::isDestroyed);
+            waitFor("the app to close", open::isDestroyed);
         }
         ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(watcher);
+        // A test that waited for nothing after the rebuild must still fail.
+        failIfRebuilt();
     }
 
     private static void cutTheNetwork() throws InterruptedException {
@@ -122,6 +146,20 @@ final class DeviceShell extends ExternalResource {
         // Without this feature Capacitor fetches pages itself, around the WebView's proxy.
         assertTrue("this WebView is too old for the tests", WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT));
         proxyThrough(9);
+    }
+
+    /** Runs a command as the shell user, which may do what an app may not. Returns what it printed. */
+    static String shellCommand(String command) throws IOException {
+        final ParcelFileDescriptor output = InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand(command);
+        try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(output)) {
+            final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            final byte[] buffer = new byte[4096];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                bytes.write(buffer, 0, read);
+            }
+            return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     /** Sends the WebView's traffic to a port on the device: a closed one, or a test's own server. */
@@ -150,6 +188,7 @@ final class DeviceShell extends ExternalResource {
     /** Starts the app from nothing with this intent. */
     MainActivity launch(Intent intent) {
         activity = null;
+        screenAskedFor = true;
         context.startActivity(new Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
         await("the app to open", () -> activity != null && resumed);
         return activity;
@@ -176,6 +215,7 @@ final class DeviceShell extends ExternalResource {
     /** Destroys the screen, its bridge and its WebView, and builds new ones, as a font size change does. */
     MainActivity recreate() {
         final MainActivity old = activity;
+        screenAskedFor = true;
         instrumentation.runOnMainSync(old::recreate);
         await("the screen to be recreated", () -> activity != old && resumed);
         return activity;
@@ -261,6 +301,20 @@ final class DeviceShell extends ExternalResource {
     }
 
     void await(String what, BooleanSupplier reached) {
+        waitFor(what, () -> {
+            failIfRebuilt();
+            return reached.getAsBoolean();
+        });
+    }
+
+    private void failIfRebuilt() {
+        final String why = rebuilt;
+        if (why != null) {
+            throw new AssertionError(why);
+        }
+    }
+
+    private void waitFor(String what, BooleanSupplier reached) {
         final long end = SystemClock.elapsedRealtime() + TIMEOUT_MS;
         while (!reached.getAsBoolean()) {
             if (SystemClock.elapsedRealtime() > end) {
