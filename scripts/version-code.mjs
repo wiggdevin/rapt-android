@@ -15,8 +15,8 @@
 // offset to at least the highest code Play has.
 //
 //   node scripts/version-code.mjs >> "$GITHUB_ENV"
-import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 export const OFFSET_FILE = "android/version-code-offset.txt";
 
@@ -71,7 +71,8 @@ export function versionCodeProblems({ versionCode, runNumber, offset }) {
   return [`versionCode is ${versionCode}, expected ${expected} (run number ${runNumber} + ${offset} from ${OFFSET_FILE})`];
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Compared as real paths: reached through a symlink, the step must not do nothing and succeed.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     console.log(`RAPT_VERSION_CODE=${versionCodeFor(process.env.GITHUB_RUN_NUMBER, readOffset())}`);
   } catch (error) {

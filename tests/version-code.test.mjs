@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -33,19 +33,22 @@ test("a signed build must carry the run number plus the committed offset", () =>
 
 // The command of the compute step, on a copy with an offset of its own, so that ignoring the file would show.
 test("the release job's versionCode is the run number plus the offset in the file, and nothing else", (t) => {
-  const copy = mkdtempSync(join(tmpdir(), "version-code-"));
+  // The real path: the temporary directory is itself behind a symlink on macOS.
+  const copy = realpathSync(mkdtempSync(join(tmpdir(), "version-code-")));
   t.after(() => rmSync(copy, { recursive: true, force: true }));
   mkdirSync(join(copy, "scripts"));
   mkdirSync(join(copy, "android"));
   copyFileSync(`${root}scripts/version-code.mjs`, join(copy, "scripts", "version-code.mjs"));
-  /** @param {string} text @param {Record<string, string>} runner */
-  const compute = (text, runner) => {
+  /** @param {string} text @param {Record<string, string>} runner @param {string} [dir] */
+  const compute = (text, runner, dir = copy) => {
     writeFileSync(join(copy, OFFSET_FILE), text);
-    return spawnSync(process.execPath, [join(copy, "scripts", "version-code.mjs")], { encoding: "utf8", env: { PATH: process.env.PATH, ...runner } });
+    return spawnSync(process.execPath, [join(dir, "scripts", "version-code.mjs")], { encoding: "utf8", env: { PATH: process.env.PATH, ...runner } });
   };
   // A variable left in the environment settings from before changes nothing.
   const good = compute("100\n", { GITHUB_RUN_NUMBER: "12", RAPT_VERSION_CODE_OFFSET: "7" });
   assert.deepEqual([good.status, good.stdout], [0, "RAPT_VERSION_CODE=112\n"], good.stderr);
+  symlinkSync(copy, join(copy, "link"));
+  assert.equal(compute("100\n", { GITHUB_RUN_NUMBER: "12" }, join(copy, "link")).stdout, "RAPT_VERSION_CODE=112\n", "through a symlink");
   // Nothing on stdout when it fails, so nothing reaches the job's environment.
   for (const [text, runner] of /** @type {const} */ ([["100\n", {}], ["ten\n", { GITHUB_RUN_NUMBER: "12" }]])) {
     const bad = compute(text, runner);
@@ -87,7 +90,7 @@ function writeApk(versionCode) {
 }
 
 before(() => {
-  sdk = mkdtempSync(join(tmpdir(), "fake-sdk-"));
+  sdk = realpathSync(mkdtempSync(join(tmpdir(), "fake-sdk-")));
   const tools = join(sdk, "build-tools", "36.0.0");
   mkdirSync(tools, { recursive: true });
   writeFileSync(join(tools, "aapt2"), `#!/bin/sh\nexec cat "$ANDROID_HOME/$2.txt"\n`);
@@ -160,6 +163,9 @@ test("the release workflow builds the checked code and verifies it before anythi
     "uses: r0adkll/upload-google-play@",
   ].map(at);
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  // An upload happens only when the person starting the run asks for one.
+  assert.match(workflow, /^      upload:\n        description: [^\n]*\n        type: boolean\n        default: false$/m);
+  assert.match(release, /^        if: \$\{\{ inputs\.upload && env\.HAS_PLAY_CREDENTIALS == 'true' \}\}\n        uses: r0adkll\/upload-google-play@/m);
   // Nothing else sets the code, and the committed file is the only copy of the offset.
   assert.doesNotMatch(workflow, /RAPT_VERSION_CODE_OFFSET|RAPT_VERSION_CODE[=:]/);
   // Only the keystore is removed after a failure. Nothing is published after one.
