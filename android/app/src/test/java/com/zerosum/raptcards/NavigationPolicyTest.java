@@ -92,11 +92,18 @@ public class NavigationPolicyTest {
     }
 
     @Test
-    public void embeddedFramesNeverOpenAnotherApp() {
-        for (String url : new String[] { "https://raptcards.com/", "https://js.example.com/frame", "about:blank", "about:srcdoc" }) {
+    public void embeddedFramesShowOnlyTheSiteAndNeverOpenAnotherApp() {
+        for (String url : new String[] { "https://raptcards.com/", "https://raptcards.com:443/c/SAMPLE_1", "about:blank", "about:srcdoc" }) {
             assertEquals(url, Decision.IN_APP, NavigationPolicy.decide(url, false, ModelHosts.DEFAULT));
         }
         for (String url : new String[] {
+            "https://example.com/pay",
+            "https://checkout.example.com/c/pay/session",
+            "https://www.raptcards.com/",
+            "https://raptcards.com.evil.example/",
+            "https://raptcards.com@evil.example/",
+            "https://raptcards.com:8443/",
+            "http://raptcards.com/",
             SceneViewerLinkTest.GOOD,
             "intent://evil.example/#Intent;scheme=https;end;",
             "http://example.com/",
@@ -111,5 +118,12 @@ public class NavigationPolicyTest {
         }) {
             assertEquals(String.valueOf(url), Decision.BLOCK, NavigationPolicy.decide(url, false, ModelHosts.DEFAULT));
         }
+    }
+
+    @Test
+    public void aPaymentPageLeavesTheAppAndIsNeverFramed() {
+        final String pay = "https://checkout.example.com/c/pay/session";
+        assertEquals(Decision.BROWSER, NavigationPolicy.decide(pay, true, ModelHosts.DEFAULT));
+        assertEquals(Decision.BLOCK, NavigationPolicy.decide(pay, false, ModelHosts.DEFAULT));
     }
 }

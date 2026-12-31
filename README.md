@@ -8,7 +8,7 @@ Rapt cARds for Android: a thin Capacitor 7 shell around `https://raptcards.com`.
 
 | Area | Behaviour | Where |
 |---|---|---|
-| Web content | Loads `https://raptcards.com`. HTTPS only, no cleartext. Only `raptcards.com` itself loads in the app; other https links, subdomains included, open in the browser, and every other scheme is blocked. A bundled page shows when a page fails to load; its "Try again" reopens the page that failed. An embedded frame can never open another app. | `capacitor.config.ts`, `NavigationPolicy.java`, `NavigationHandler.java`, `RetryMemory.java`, `www/` |
+| Web content | Loads `https://raptcards.com`. HTTPS only, no cleartext. Only `raptcards.com` itself loads in the app; other https links, subdomains included, open in the browser, and every other scheme is blocked. A bundled page shows when a page fails to load; its "Try again" reopens the page that failed. An embedded frame can never open another app, and may show only `raptcards.com` (see [Embedded frames](#embedded-frames)). | `capacitor.config.ts`, `NavigationPolicy.java`, `NavigationHandler.java`, `RetryMemory.java`, `www/` |
 | App Links | Verified links for `https://raptcards.com/c/*` (card scans) and `https://raptcards.com/e/*` (entitlements) open that page in the app, on cold start and while running. Only one-segment codes (`A-Z a-z 0-9 _ -`) are accepted; query and fragment are dropped. | `AndroidManifest.xml`, `DeepLinkRouter.java`, `MainActivity.java` |
 | Camera and Web AR | The `CAMERA` permission is declared, and Capacitor turns the page's `getUserMedia` request into the Android runtime prompt. Camera and ARCore hardware are optional, so every device can install. Only the exact origin `https://raptcards.com` gets the camera; microphone and location are always denied. | `CameraPolicy.java`, `RaptWebChromeClient.java` |
 | AR fallback | Android WebView has no WebXR, so the web player falls back to Google Scene Viewer through an `intent://` link. The shell rebuilds that link from validated parts and refuses every other `intent:` link. Unknown query keys refuse the link, and a card link can never be passed as the model. Models load from `raptcards.com`, plus one media host if `RAPT_MEDIA_HOST` is set at build time. | `SceneViewerLink.java`, `ModelHosts.java` |
@@ -17,6 +17,20 @@ Rapt cARds for Android: a thin Capacitor 7 shell around `https://raptcards.com`.
 | Native plugins | None beyond the Capacitor runtime: the site calls none. A plugin is callable from the page, so add one only together with the page that uses it, and name that page here. | `package.json` |
 | Icons and splash | The shipped app icon artwork, resized into every density. This repository's sources contain no SVG, vector or shape drawables (AndroidX libraries bundle their own inside the APK). | `resources/`, `scripts/generate-android-assets.py` |
 | Release | Signed Android App Bundle built in a protected GitHub environment, optional upload to Google Play. | `.github/workflows/android-release.yml`, [docs/RELEASE.md](docs/RELEASE.md) |
+
+### Embedded frames
+
+The rule for an embedded frame is the site itself, `about:blank` and `about:srcdoc`. No other host is allowed, and a payment page never belongs in a frame. The app can only apply the rule to loads the WebView asks it about:
+
+| Load inside a frame | Does the WebView ask the app? |
+|---|---|
+| `intent:`, `tel:` and other non-web schemes | Yes, for a GET that the page starts. Refused. |
+| `http:` | No. Android blocks it, because cleartext is off. |
+| `https:`, a redirect included | **No.** Chromium's WebView offers only main-frame web loads to the app, so another https site in a frame still loads. |
+| `about:blank`, `about:srcdoc` | No. They load. |
+| A form sent with POST | No, in a frame or not. |
+
+So for https the rule is a safeguard, not the control. The control is the site's own `frame-src` policy, which belongs to the site repository. A frame gets no native access either way: the native bridge, camera and Scene Viewer are limited to the site or to the main frame. Source: `AwContentBrowserClient::ShouldOverrideUrlLoading` in [Chromium](https://github.com/chromium/chromium/blob/main/android_webview/browser/aw_content_browser_client.cc), read on 31 December 2026.
 
 ## Commands
 

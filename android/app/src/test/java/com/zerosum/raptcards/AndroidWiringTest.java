@@ -256,7 +256,8 @@ public class AndroidWiringTest {
         final RaptWebViewClient client = (RaptWebViewClient) webView.getWebViewClient();
 
         assertTrue(client.shouldOverrideUrlLoading(webView, request(SceneViewerLinkTest.GOOD, false)));
-        assertFalse(client.shouldOverrideUrlLoading(webView, request("https://example.com/", false)));
+        assertFalse(client.shouldOverrideUrlLoading(webView, request("https://raptcards.com/frame", false)));
+        assertTrue(client.shouldOverrideUrlLoading(webView, request("https://example.com/", false)));
         assertTrue(client.shouldOverrideUrlLoading(webView, request("customscheme://open/SAMPLE_1", true)));
         assertNull(shadowOf(activity).getNextStartedActivity());
         for (ShadowLog.LogItem item : ShadowLog.getLogs()) {

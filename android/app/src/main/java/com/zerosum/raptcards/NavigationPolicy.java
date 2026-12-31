@@ -11,7 +11,7 @@ import java.util.Set;
 public final class NavigationPolicy {
 
     public enum Decision {
-        /** A page on the Rapt site, or https content of an embedded frame: load it in place. */
+        /** A page on the Rapt site, or a blank page in an embedded frame: load it in place. */
         IN_APP,
         /** Another https site: hand it to the device browser. */
         BROWSER,
@@ -25,7 +25,8 @@ public final class NavigationPolicy {
 
     /**
      * @param mainFrame false for a navigation inside an embedded frame, which may never open
-     *     another app
+     *     another app or show another site. The WebView does not ask about every frame load: see
+     *     "Embedded frames" in README.md
      */
     public static Decision decide(String url, boolean mainFrame, Set<String> modelHosts) {
         if (!SiteUrl.isPlain(url)) {
@@ -58,8 +59,8 @@ public final class NavigationPolicy {
         return Decision.BROWSER;
     }
 
-    /** What an embedded frame may load in place: https content and the browser's own blank pages. */
+    /** What an embedded frame may show: the site itself and the browser's own blank pages. */
     private static boolean isFrameContent(String url) {
-        return url.startsWith("https://") || "about:blank".equals(url) || "about:srcdoc".equals(url);
+        return SiteUrl.isSite(url) || "about:blank".equals(url) || "about:srcdoc".equals(url);
     }
 }

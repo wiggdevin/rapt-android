@@ -76,7 +76,8 @@ public class NavigationHandlerTest {
 
     @Test
     public void framesNeverLaunchAnything() {
-        assertFalse(handler.handle("https://example.com/", false));
+        assertFalse(handler.handle("https://raptcards.com/frame", false));
+        assertTrue(handler.handle("https://example.com/", false));
         assertTrue(handler.handle(VIEWER_WITH_FALLBACK, false));
         assertTrue(handler.handle(BLOCKED, false));
         // Not even the retry link, which only the main frame may use.
