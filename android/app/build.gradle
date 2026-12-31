@@ -41,6 +41,12 @@ android {
     testOptions {
         // Robolectric tests read the merged manifest and resources.
         unitTests.includeAndroidResources = true
+        unitTests.all {
+            testLogging {
+                events 'failed'
+                exceptionFormat 'full'
+            }
+        }
     }
     signingConfigs {
         release {

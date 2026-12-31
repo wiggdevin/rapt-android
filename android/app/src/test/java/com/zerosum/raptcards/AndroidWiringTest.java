@@ -12,6 +12,9 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Looper;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
+import android.webkit.ServiceWorkerWebSettings;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -25,13 +28,33 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowLog;
 import org.robolectric.shadows.ShadowWebView;
 
 /** The Android half of the shell, run against Robolectric: real Intents, simulated WebView. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 35)
+@Config(sdk = 35, shadows = AndroidWiringTest.NoServiceWorkers.class)
 public class AndroidWiringTest {
+
+    /** Robolectric has no service worker support, and Capacitor asks for it when it starts. */
+    @Implements(ServiceWorkerController.class)
+    public static class NoServiceWorkers {
+
+        @Implementation
+        protected static ServiceWorkerController getInstance() {
+            return new ServiceWorkerController() {
+                @Override
+                public ServiceWorkerWebSettings getServiceWorkerWebSettings() {
+                    return null;
+                }
+
+                @Override
+                public void setServiceWorkerClient(ServiceWorkerClient client) {}
+            };
+        }
+    }
 
     private static final String CARD = "https://raptcards.com/c/SAMPLE_1";
 
