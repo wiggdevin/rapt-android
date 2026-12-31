@@ -58,6 +58,7 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.fakes.RoboWebSettings;
 import org.robolectric.shadows.ShadowActivity;
+import org.robolectric.shadows.ShadowApplication;
 import org.robolectric.shadows.ShadowLog;
 import org.robolectric.shadows.ShadowWebView;
 import org.robolectric.util.ReflectionHelpers;
@@ -838,6 +839,35 @@ public class AndroidWiringTest {
             answerPrompt(activity, PackageManager.PERMISSION_DENIED);
             assertEquals(type, 1, camera.answers);
         }
+    }
+
+    @Test
+    public void aCancelledPromptIsANoEvenWhenTheCameraAlreadyShowsAsHeld() {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebView webView = activity.getBridge().getWebView();
+        final WebChromeClient client = webView.getWebChromeClient();
+        final ShadowApplication app = shadowOf(RuntimeEnvironment.getApplication());
+
+        for (String type : new String[] { "image/*", "video/*" }) {
+            app.denyPermissions(Manifest.permission.CAMERA);
+            final List<Uri[]> chosen = new ArrayList<>();
+            client.onShowFileChooser(webView, chosen::add, new FileInput(true, type));
+            started(activity);
+            app.grantPermissions(Manifest.permission.CAMERA);
+
+            answerPrompt(activity);
+
+            assertEquals(type, 1, chosen.size());
+            assertNull(type, chosen.get(0));
+            assertEquals(type, Collections.emptySet(), started(activity));
+        }
+
+        app.denyPermissions(Manifest.permission.CAMERA);
+        final Asked camera = ask(client, "https://raptcards.com/", VIDEO);
+        app.grantPermissions(Manifest.permission.CAMERA);
+        answerPrompt(activity);
+        assertTrue(camera.denied);
+        assertEquals(1, camera.answers);
     }
 
     @Test

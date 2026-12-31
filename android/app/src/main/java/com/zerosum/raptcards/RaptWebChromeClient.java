@@ -24,6 +24,11 @@ import java.util.List;
  */
 public class RaptWebChromeClient extends BridgeWebChromeClient {
 
+    /** What to do with a prompt's answer. */
+    private interface Reply {
+        void give(boolean allowed);
+    }
+
     /** Counted for the whole process, so a rebuilt screen never takes an old prompt's reply. */
     private static int lastPrompt;
 
@@ -31,7 +36,7 @@ public class RaptWebChromeClient extends BridgeWebChromeClient {
     /** The code of the camera prompt that is up, or 0. */
     private int openPrompt;
     /** What the reply is for. {@code null} when nothing waits for it any more. */
-    private Runnable waiting;
+    private Reply waiting;
     /** The page's request behind {@link #waiting}, or {@code null} for a file input. */
     private PermissionRequest asker;
 
@@ -48,8 +53,8 @@ public class RaptWebChromeClient extends BridgeWebChromeClient {
         } else if (holdsCamera()) {
             request.grant(request.getResources());
         } else {
-            prompt(request, () -> {
-                if (holdsCamera()) {
+            prompt(request, allowed -> {
+                if (allowed) {
                     request.grant(request.getResources());
                 } else {
                     request.deny();
@@ -83,8 +88,8 @@ public class RaptWebChromeClient extends BridgeWebChromeClient {
         } else if (holdsCamera()) {
             super.onShowFileChooser(webView, files, params);
         } else {
-            prompt(null, () -> {
-                if (holdsCamera()) {
+            prompt(null, allowed -> {
+                if (allowed) {
                     super.onShowFileChooser(webView, files, params);
                 } else {
                     files.onReceiveValue(null);
@@ -101,25 +106,26 @@ public class RaptWebChromeClient extends BridgeWebChromeClient {
 
     /**
      * Takes every permission reply the screen gets. Android sends an empty one for a prompt it
-     * cancelled, so what was allowed is asked of Android and not read from the reply.
+     * cancelled, which is a no even if the app holds the camera by then. After any other reply,
+     * whether the camera was allowed is asked of Android and not read from the reply.
      *
      * @return whether the reply was to this client's prompt
      */
-    boolean onPromptClosed(int requestCode) {
+    boolean onPromptClosed(int requestCode, boolean cancelled) {
         if (openPrompt == 0 || requestCode != openPrompt) {
             return false;
         }
-        final Runnable then = waiting;
+        final Reply then = waiting;
         openPrompt = 0;
         waiting = null;
         asker = null;
         if (then != null) {
-            then.run();
+            then.give(!cancelled && holdsCamera());
         }
         return true;
     }
 
-    private void prompt(PermissionRequest from, Runnable then) {
+    private void prompt(PermissionRequest from, Reply then) {
         asker = from;
         waiting = then;
         // Set first: Android replies before this returns when another prompt is already up.
