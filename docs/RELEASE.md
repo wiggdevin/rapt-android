@@ -97,7 +97,7 @@ Known limit: a phone whose System WebView is older than version 83 cannot show t
 
 ## Cutting a release
 
-**A release is a manual run on `main`.** A tag starts nothing. Before the signing job can start, a job that has no signing or Play credentials checks that the run was started by hand from `main`, that the commit is in the history of `main`, and that its version-code offset is the highest `main` has had. Those are the checks of the commit the run started from, so what keeps older checks out is the environment's branch limit (section 3). The signing job builds exactly the commit that was checked. Whether what is in `main` was reviewed depends on how `main` is protected and on the reviewer, not on this check.
+**A release is a manual run on `main`.** A tag starts no release. Before the signing job can start, a job that has no signing or Play credentials checks that the run was started by hand from `main`, that the commit is in the history of `main`, and that its version-code offset is the highest `main` has had. Those are the checks of the commit the run started from, so what keeps older checks out is the environment's branch limit (section 3). The signing job builds exactly the commit that was checked. Whether what is in `main` was reviewed depends on how `main` is protected and on the reviewer, not on this check.
 
 1. Bump `version` in `package.json` (this becomes `versionName`) through a normal pull request.
 2. Run the **Android Play Store Release** workflow by hand from `main`. Choose the track, and turn **upload** on to send the bundle to Play (off builds and signs only). Keep one release run open at a time: start the next only when the last has finished or been rejected.
@@ -110,7 +110,7 @@ Known limit: a phone whose System WebView is older than version 83 cannot show t
 
 **Releases come from this one workflow.** GitHub numbers the runs of each workflow separately, starting at 1. A second workflow, a renamed copy of `.github/workflows/android-release.yml`, or a bundle built and uploaded by hand is numbered apart from it, and neither check can see that. Do not add one.
 
-If it has happened anyway, raise the offset before the next release to at least the highest code Play has. Check first that this is possible: the offset file takes at most 999999999, and Play takes at most 2100000000. If Play's highest code is above 999999999, this numbering cannot continue until the limit in `scripts/version-code.mjs` is changed through a reviewed pull request.
+If it has happened anyway, raise the offset before the next release to at least the highest code Play has. Check first that this is possible: the offset file takes at most 999999999, and Play takes at most 2100000000. If Play's highest code is above 999999999, this recovery procedure requires a reviewed change to the limit in `scripts/version-code.mjs`.
 
 Do not use **Re-run jobs** on a release run. A re-run keeps the run number, so it would reuse that run's `versionCode`. The workflow refuses a re-run before it computes a code or signs anything. If a run fails, fix the cause and start a new run from `main`.
 

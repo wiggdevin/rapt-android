@@ -74,7 +74,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     @SuppressWarnings("deprecation")
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        if (chromeClient == null || !chromeClient.onPromptClosed(requestCode)) {
+        if (chromeClient == null || !chromeClient.onPromptClosed(requestCode, grantResults.length == 0)) {
             super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         }
     }
