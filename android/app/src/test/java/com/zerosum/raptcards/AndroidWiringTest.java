@@ -147,6 +147,25 @@ public class AndroidWiringTest {
     }
 
     @Test
+    public void aCheckoutReturnOpensTheOrderWithOnlyItsSession() {
+        final String order = "https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1";
+        final MainActivity activity = Robolectric.buildActivity(MainActivity.class, cardIntent(order + "&utm_source=mail#top")).setup().get();
+        final WebView webView = activity.getBridge().getWebView();
+
+        assertEquals(order, shadowOf(webView).getLastLoadedUrl());
+        assertFalse(webView.canGoBack());
+        assertNull("the raw link must be gone from the intent", activity.getIntent().getData());
+    }
+
+    @Test
+    public void aCheckoutReturnWhileRunningWithoutASessionOpensTheLookup() {
+        final ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup();
+        final WebView webView = controller.get().getBridge().getWebView();
+        controller.newIntent(cardIntent("https://raptcards.com/order-status/?session_id=nonsense&next=x"));
+        assertEquals("https://raptcards.com/order-status/", shadowOf(webView).getLastLoadedUrl());
+    }
+
+    @Test
     public void aFailedCardIsReopenedByTryAgain() {
         final MainActivity activity = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().get();
         final WebView webView = activity.getBridge().getWebView();

@@ -35,6 +35,8 @@ export const EXPECTED = Object.freeze({
   ],
   appLinkHost: "raptcards.com",
   appLinkPathPrefixes: ["/c/", "/e/"],
+  // Exact paths, so nothing that merely starts with one of them is claimed.
+  appLinkPaths: ["/order-status", "/order-status/"],
 });
 
 /**
@@ -62,7 +64,7 @@ export function parseBadging(badging) {
  * @param {string} xmltree
  */
 export function parseIntentFilters(xmltree) {
-  /** @type {{autoVerify: boolean, actions: string[], categories: string[], schemes: string[], hosts: string[], pathPrefixes: string[], otherPaths: string[]}[]} */
+  /** @type {{autoVerify: boolean, actions: string[], categories: string[], schemes: string[], hosts: string[], pathPrefixes: string[], paths: string[], otherPaths: string[]}[]} */
   const filters = [];
   /** @type {(typeof filters)[number] | null} */
   let current = null;
@@ -75,7 +77,7 @@ export function parseIntentFilters(xmltree) {
       if (current && indent <= filterIndent) current = null;
       element = el[2];
       if (element === "intent-filter") {
-        current = { autoVerify: false, actions: [], categories: [], schemes: [], hosts: [], pathPrefixes: [], otherPaths: [] };
+        current = { autoVerify: false, actions: [], categories: [], schemes: [], hosts: [], pathPrefixes: [], paths: [], otherPaths: [] };
         filterIndent = indent;
         filters.push(current);
       }
@@ -93,6 +95,7 @@ export function parseIntentFilters(xmltree) {
     else if (element === "data" && name === "scheme") current.schemes.push(value);
     else if (element === "data" && name === "host") current.hosts.push(value);
     else if (element === "data" && name === "pathPrefix") current.pathPrefixes.push(value);
+    else if (element === "data" && name === "path") current.paths.push(value);
     else if (element === "data" && /^path/.test(name)) current.otherPaths.push(`${name}=${value}`);
   }
   return filters;
@@ -125,6 +128,7 @@ export function checkApk(badging, filters, options = {}) {
   if (links.schemes.join() !== "https") problems.push(`App Links schemes are [${links.schemes}], expected [https]`);
   if (links.hosts.join() !== EXPECTED.appLinkHost) problems.push(`App Links hosts are [${links.hosts}], expected [${EXPECTED.appLinkHost}]`);
   if ([...links.pathPrefixes].sort().join() !== [...EXPECTED.appLinkPathPrefixes].sort().join()) problems.push(`App Links path prefixes are [${links.pathPrefixes}], expected [${EXPECTED.appLinkPathPrefixes}]`);
+  if ([...links.paths].sort().join() !== [...EXPECTED.appLinkPaths].sort().join()) problems.push(`App Links paths are [${links.paths}], expected [${EXPECTED.appLinkPaths}]`);
   if (links.otherPaths.length > 0) problems.push(`App Links intent filter has unexpected path rules: ${links.otherPaths}`);
   return problems;
 }

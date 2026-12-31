@@ -25,7 +25,7 @@ public class MainActivity extends BridgeActivity {
         // A recreated screen goes back to the page it was failing to show.
         final String launchLink = intentLink != null ? intentLink : (String) getLastCustomNonConfigurationInstance();
         if (launchLink != null) {
-            // Start on the card itself: one page load, and no home page behind it in history.
+            // Start on the linked page itself: one page load, and no home page behind it in history.
             config = configStartingAt(launchLink);
         }
 
@@ -47,7 +47,7 @@ public class MainActivity extends BridgeActivity {
         bridge.setWebViewClient(new RaptWebViewClient(bridge, navigation, retryMemory));
         bridge.getWebView().setWebChromeClient(new RaptWebChromeClient(bridge));
         if (launchLink != null && config == null) {
-            openCard(launchLink);
+            openLink(launchLink);
         }
     }
 
@@ -56,13 +56,13 @@ public class MainActivity extends BridgeActivity {
         final String link = takeLink(intent);
         super.onNewIntent(intent);
         if (link != null) {
-            openCard(link);
+            openLink(link);
         }
     }
 
     /**
      * Kept while the screen is recreated (a font size change, for example), in this process only: a
-     * card link is never saved.
+     * card link or a checkout session is never saved.
      *
      * @return what "Try again" would open, or {@code null} when the retry page is not showing
      */
@@ -72,7 +72,7 @@ public class MainActivity extends BridgeActivity {
         return retryMemory == null ? null : retryMemory.retryTarget(bridge.getWebView().getUrl(), RetryMemory.RETRY_LINK);
     }
 
-    private void openCard(String link) {
+    private void openLink(String link) {
         // On a WebView below the minimum, Capacitor keeps the bundled error page up instead.
         if (bridge != null && bridge.getWebView() != null && bridge.isMinimumWebViewInstalled()) {
             bridge.getWebView().loadUrl(link);
@@ -80,8 +80,8 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * Returns the validated card or entitlement link carried by the intent, if any, and always
-     * removes the raw data from the intent.
+     * Returns the validated App Link carried by the intent, if any, and always removes the raw data
+     * from the intent.
      */
     private static String takeLink(Intent intent) {
         if (intent == null || intent.getData() == null) {
