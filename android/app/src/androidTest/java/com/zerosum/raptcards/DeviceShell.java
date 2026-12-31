@@ -39,7 +39,10 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
@@ -148,8 +151,23 @@ final class DeviceShell extends ExternalResource {
         proxyThrough(9);
     }
 
-    /** Runs a command as the shell user, which may do what an app may not. Returns what it printed. */
+    /** Runs a command as the shell user, which may do what an app may not. Returns what it printed, or fails in time. */
     static String shellCommand(String command) throws IOException {
+        final FutureTask<String> run = new FutureTask<>(() -> readShellCommand(command));
+        final Thread reader = new Thread(run, "shell command");
+        reader.setDaemon(true);
+        reader.start();
+        try {
+            return run.get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException | ExecutionException e) {
+            throw new IOException("The shell command did not finish: " + command, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted during the shell command: " + command, e);
+        }
+    }
+
+    private static String readShellCommand(String command) throws IOException {
         final ParcelFileDescriptor output = InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand(command);
         try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(output)) {
             final ByteArrayOutputStream bytes = new ByteArrayOutputStream();

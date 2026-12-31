@@ -6,6 +6,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 import android.content.res.Configuration;
 import android.webkit.WebView;
@@ -99,6 +100,7 @@ public class RetryPageTest {
         shell.evaluate("window.kept = 1");
         final AtomicReference<Configuration> last = new AtomicReference<>(shell.onMain(() -> new Configuration(screen.getResources().getConfiguration())));
         final AtomicInteger themes = new AtomicInteger();
+        final AtomicInteger themesBefore = new AtomicInteger();
         // Told only when the screen takes the change itself. A rebuilt screen is never told.
         shell.onMain(() -> {
             screen.addOnConfigurationChangedListener(now -> {
@@ -112,23 +114,28 @@ public class RetryPageTest {
         // A developer's own device may have a cutout on already: use another, then put theirs back.
         final String theirs = cutoutThatIsOn();
         final String ours = CORNER.equals(theirs) ? DOUBLE : CORNER;
-        DeviceShell.shellCommand("cmd overlay enable-exclusive --category " + ours);
         try {
+            // Inside, because the command may have worked even when reading its output fails.
+            DeviceShell.shellCommand("cmd overlay enable-exclusive --category " + ours);
             shell.await("the screen to take the theme change", () -> themes.get() > 0);
             assertEquals(ours, cutoutThatIsOn());
             assertSame(screen, shell.activity());
             assertEquals("1", shell.evaluate("window.kept"));
         } finally {
+            themesBefore.set(themes.get());
             DeviceShell.shellCommand(theirs == null ? "cmd overlay disable " + ours : "cmd overlay enable-exclusive --category " + theirs);
+            assertEquals("the device's own cutout is back", theirs, cutoutThatIsOn());
         }
         // Seen out, so that it does not arrive during the next test.
-        shell.await("the screen to take the theme change back", () -> themes.get() > 1);
-        assertEquals(theirs, cutoutThatIsOn());
+        shell.await("the screen to take the theme change back", () -> themes.get() > themesBefore.get());
     }
 
     /** The cutout overlay that is on, or null. */
     private static String cutoutThatIsOn() throws IOException {
-        final Matcher on = CUTOUT_ON.matcher(DeviceShell.shellCommand("cmd overlay list android"));
+        final String overlays = DeviceShell.shellCommand("cmd overlay list android");
+        // A listing that failed must not read as "none is on".
+        assertTrue("no full list of overlays: " + overlays, overlays.contains(CORNER) && overlays.contains(DOUBLE));
+        final Matcher on = CUTOUT_ON.matcher(overlays);
         return on.find() ? on.group(1) : null;
     }
 }
