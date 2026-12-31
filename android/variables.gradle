@@ -14,5 +14,6 @@ ext {
     robolectricVersion = '4.16.1'
     androidxJunitVersion = '1.2.1'
     androidxEspressoCoreVersion = '3.6.1'
+    androidxTestRunnerVersion = '1.6.2'
     cordovaAndroidVersion = '10.1.1'
 }
