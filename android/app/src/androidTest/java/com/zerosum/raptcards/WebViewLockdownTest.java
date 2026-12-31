@@ -86,7 +86,7 @@ public class WebViewLockdownTest {
         final Uri content = shared(writeProbe(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)));
         final String fileRoute = Bridge.CAPACITOR_FILE_START + file.getAbsolutePath();
         final String contentRoute = Bridge.CAPACITOR_CONTENT_START + "/" + content.getAuthority() + content.getEncodedPath();
-        openAPageOnTheSitesOrigin();
+        shell.openSitePage("");
 
         assertEquals("403 0", fetch(fileRoute));
         assertEquals("403 0", fetch(contentRoute));
@@ -131,16 +131,6 @@ public class WebViewLockdownTest {
         });
         shell.load(url);
         shell.await("the probe page to load with access on", () -> PROBE_TITLE.equals(shell.title()));
-    }
-
-    /** A page the WebView treats as the site's own, without a request to the site. */
-    private void openAPageOnTheSitesOrigin() {
-        shell.onMain(() -> {
-            shell.webView().loadDataWithBaseURL(DeviceShell.HOME, "<!doctype html><title>SITE</title>", "text/html", "utf-8", null);
-            return null;
-        });
-        shell.await("the page on the site's origin", () -> "SITE".equals(shell.title()));
-        assertEquals("\"https://raptcards.com\"", shell.evaluate("window.location.origin"));
     }
 
     /** What a script on the page gets back: the status, then "probe" or the length of the body. */

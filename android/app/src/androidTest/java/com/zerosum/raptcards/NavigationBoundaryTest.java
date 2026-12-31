@@ -129,6 +129,49 @@ public class NavigationBoundaryTest {
         assertNoUnverifiedIntents();
     }
 
+    @Test
+    public void aFrameCannotOpenAnotherAppOrTheViewer() {
+        shell.openSitePage("<iframe></iframe>");
+        for (String url : new String[] {
+            "tel:+15555550100",
+            "intent://example.com/#Intent;scheme=https;package=com.example;end;",
+            sceneViewer(MODEL),
+        }) {
+            assertTrue(url, shell.askFromFrame(url));
+        }
+        assertNoUnverifiedIntents();
+
+        // The control: the same viewer link from the page itself does leave.
+        assertTrue(shell.askFromPage(sceneViewer(MODEL)));
+        intended(bareView("https://arvr.google.com/scene-viewer/1.2?" + MODEL, "com.google.ar.core"));
+        assertNoUnverifiedIntents();
+    }
+
+    @Test
+    public void framesOfTheSiteAndBlankFramesStillLoad() {
+        shell.recorder().pages.put(HOME + "frame", "<title>OWN</title>");
+        shell.openSitePage("<iframe src='" + HOME + "frame'></iframe><iframe srcdoc='<title>DOC</title>'></iframe><iframe src='about:blank'></iframe>");
+        assertEquals(
+            "\"OWN DOC about:blank\"",
+            shell.evaluate("[frames[0].document.title, frames[1].document.title, frames[2].location.href].join(' ')")
+        );
+    }
+
+    /**
+     * The limit of the frame rule, written down in README.md under "Embedded frames": for https the
+     * WebView offers the app only main frame loads, so a frame on another host still loads. A
+     * failure here means the WebView has started asking, and the rule now decides.
+     */
+    @Test
+    public void theWebViewDoesNotAskTheAppAboutAnHttpsFrame() {
+        final String other = "https://example.com/frame";
+        shell.recorder().pages.put(other, "<script>parent.postMessage('', '*')</script>");
+        shell.openSitePage("<script>addEventListener('message', e => window.seen = e.origin)</script><iframe src='" + other + "'></iframe>");
+        shell.await("the other host's frame to run", () -> "\"https://example.com\"".equals(shell.evaluate("window.seen")));
+        assertTrue(shell.recorder().frameAnswers.isEmpty());
+        assertNoUnverifiedIntents();
+    }
+
     private static String sceneViewer(String query) {
         return "intent://arvr.google.com/scene-viewer/1.2?" + query + "#Intent;scheme=https;package=com.google.ar.core;end;";
     }

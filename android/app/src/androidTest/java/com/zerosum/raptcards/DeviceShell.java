@@ -22,7 +22,11 @@ import androidx.test.runner.lifecycle.Stage;
 import androidx.webkit.ProxyConfig;
 import androidx.webkit.ProxyController;
 import androidx.webkit.WebViewFeature;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -177,6 +181,16 @@ final class DeviceShell extends ExternalResource {
         instrumentation.runOnMainSync(() -> webView().loadUrl(url));
     }
 
+    /** Shows a page the WebView treats as the site's own, without a request to the site. */
+    void openSitePage(String body) {
+        final String page = "<!doctype html><title>SITE</title>" + body;
+        instrumentation.runOnMainSync(() -> webView().loadDataWithBaseURL(HOME, page, "text/html", "utf-8", null));
+        await(
+            "a page on the site's origin",
+            () -> "SITE".equals(title()) && "\"complete https://raptcards.com\"".equals(evaluate("document.readyState + ' ' + window.location.origin"))
+        );
+    }
+
     /** Runs script on the page that is showing and returns its result as JSON. */
     String evaluate(String script) {
         final AtomicReference<String> result = new AtomicReference<>();
@@ -191,11 +205,19 @@ final class DeviceShell extends ExternalResource {
      * @return the app's answer: true when it kept the WebView from loading the address
      */
     boolean askFromPage(String url) {
-        final Recorder current = recorder;
-        final int before = current.answers.size();
-        evaluate("window.location.href = " + JSONObject.quote(url) + "; 0");
-        await("the app to answer for " + url, () -> current.answers.size() > before);
-        return current.answers.get(before);
+        return ask("window", recorder.answers, url);
+    }
+
+    /** The same for the first frame on the page. */
+    boolean askFromFrame(String url) {
+        return ask("frames[0]", recorder.frameAnswers, url);
+    }
+
+    private boolean ask(String window, List<Boolean> answers, String url) {
+        final int before = answers.size();
+        evaluate(window + ".location.href = " + JSONObject.quote(url) + "; 0");
+        await("the app to answer for " + url, () -> answers.size() > before);
+        return answers.get(before);
     }
 
     void tapTryAgain() {
@@ -231,6 +253,12 @@ final class DeviceShell extends ExternalResource {
         /** What the app answered each time the page asked to go somewhere. */
         final List<Boolean> answers = new CopyOnWriteArrayList<>();
 
+        /** The same for the times a frame asked. */
+        final List<Boolean> frameAnswers = new CopyOnWriteArrayList<>();
+
+        /** Pages the test serves in the network's place, by address. */
+        final Map<String, String> pages = new ConcurrentHashMap<>();
+
         final AtomicInteger retryPages = new AtomicInteger();
 
         private final WebViewClient app;
@@ -245,15 +273,19 @@ final class DeviceShell extends ExternalResource {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             final boolean answer = app.shouldOverrideUrlLoading(view, request);
-            if (request.isForMainFrame()) {
-                answers.add(answer);
-            }
+            (request.isForMainFrame() ? answers : frameAnswers).add(answer);
             return answer;
         }
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            return app.shouldInterceptRequest(view, request);
+            // The app is asked first, so anything it refuses or answers itself stays that way.
+            final WebResourceResponse own = app.shouldInterceptRequest(view, request);
+            final String page = pages.get(String.valueOf(request.getUrl()));
+            if (own != null || page == null) {
+                return own;
+            }
+            return new WebResourceResponse("text/html", "utf-8", new ByteArrayInputStream(page.getBytes(StandardCharsets.UTF_8)));
         }
 
         @Override
