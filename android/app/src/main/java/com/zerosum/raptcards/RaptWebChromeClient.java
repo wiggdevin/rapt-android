@@ -10,6 +10,8 @@ import android.webkit.ValueCallback;
 import android.webkit.WebView;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebChromeClient;
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * Capacitor's default grants the camera to whichever origin asks once the app holds the
@@ -46,12 +48,15 @@ public class RaptWebChromeClient extends BridgeWebChromeClient {
     }
 
     /**
-     * A file input with {@code capture} asks for the camera permission too, through the same single
-     * slot in Capacitor, so it takes its turn with the page's own requests.
+     * A file input that captures a photo or video asks for the camera permission too, through the
+     * same single slot in Capacitor, so it takes its turn with the page's own requests.
      */
     @Override
     public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> files, FileChooserParams params) {
-        if (!params.isCaptureEnabled() || holdsCamera()) {
+        // Capacitor's own condition for asking. Any other input opens the file picker without it.
+        final List<String> types = Arrays.asList(params.getAcceptTypes());
+        final boolean captures = params.isCaptureEnabled() && (types.contains("image/*") || types.contains("video/*"));
+        if (!captures || holdsCamera()) {
             return super.onShowFileChooser(webView, files, params);
         }
         if (prompting) {

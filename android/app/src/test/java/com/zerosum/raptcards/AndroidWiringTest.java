@@ -660,8 +660,16 @@ public class AndroidWiringTest {
         }
     }
 
-    /** A file input that asks for a new photo. */
-    private static final class Capture extends WebChromeClient.FileChooserParams {
+    /** A file input: what it accepts, and whether it asks to capture something new. */
+    private static final class FileInput extends WebChromeClient.FileChooserParams {
+
+        private final boolean capture;
+        private final String type;
+
+        FileInput(boolean capture, String type) {
+            this.capture = capture;
+            this.type = type;
+        }
 
         @Override
         public int getMode() {
@@ -670,12 +678,12 @@ public class AndroidWiringTest {
 
         @Override
         public String[] getAcceptTypes() {
-            return new String[] { "image/*" };
+            return new String[] { type };
         }
 
         @Override
         public boolean isCaptureEnabled() {
-            return true;
+            return capture;
         }
 
         @Override
@@ -690,7 +698,7 @@ public class AndroidWiringTest {
 
         @Override
         public Intent createIntent() {
-            return new Intent(Intent.ACTION_GET_CONTENT);
+            return new Intent(Intent.ACTION_GET_CONTENT).setType(type);
         }
     }
 
@@ -701,8 +709,10 @@ public class AndroidWiringTest {
         final WebChromeClient client = webView.getWebChromeClient();
         final List<Uri[]> photos = new ArrayList<>();
 
+        final FileInput photo = new FileInput(true, "image/*");
+
         // The input's prompt is up: the page's camera is refused and the input still waits.
-        client.onShowFileChooser(webView, photos::add, new Capture());
+        client.onShowFileChooser(webView, photos::add, photo);
         assertTrue(ask(client, "https://raptcards.com/", VIDEO).denied);
         assertEquals(0, photos.size());
         answerPrompt(activity, PackageManager.PERMISSION_DENIED);
@@ -711,10 +721,15 @@ public class AndroidWiringTest {
         // The page's prompt is up: the input gets nothing and the camera request still waits.
         final Asked camera = ask(client, "https://raptcards.com/", VIDEO);
         assertEquals(0, camera.answers);
-        client.onShowFileChooser(webView, photos::add, new Capture());
+        client.onShowFileChooser(webView, photos::add, photo);
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(2, photos.size());
         assertNull(photos.get(1));
+        // Inputs that need no permission open their picker as usual, so they are not answered yet.
+        client.onShowFileChooser(webView, photos::add, new FileInput(false, "image/*"));
+        client.onShowFileChooser(webView, photos::add, new FileInput(true, "audio/*"));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(2, photos.size());
         assertEquals(0, camera.answers);
         answerPrompt(activity, PackageManager.PERMISSION_DENIED);
         assertEquals(1, camera.answers);
