@@ -72,7 +72,7 @@ Android only opens `https://raptcards.com/c/*`, `/e/*` and `/order-status` (the 
 3. Publish it from the site repository (`ar-cards/site`, the `raptcards.com` deployment). That change belongs to the site owner, not this repository.
 4. Check on a device: `adb shell pm get-app-links com.zerosum.raptcards` should show `raptcards.com: verified`.
 
-**Submission gate.** Checkout runs in the browser and returns the buyer through an App Link, so do not submit the app until this file is live and verified.
+**Submission gate.** Checkout runs in the browser and returns the buyer through an App Link, so do not submit the app until this file is live and verified, and `https://raptcards.com/order-status/` answers with the order look-up.
 
 Until this file is live, links still open in the browser and the app works when opened from the launcher.
 
