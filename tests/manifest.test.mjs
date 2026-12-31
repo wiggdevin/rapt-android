@@ -32,11 +32,22 @@ test("App Links cover only https://raptcards.com/c/*, /e/* and /order-status", (
   // The APK check must demand the same ones.
   assert.deepEqual(values("pathPrefix").sort(), [...EXPECTED.appLinkPathPrefixes].sort());
   assert.deepEqual(values("path").sort(), [...EXPECTED.appLinkPaths].sort());
-  for (const other of ["pathPattern", "pathAdvancedPattern", "pathSuffix", "port", "mimeType"]) {
-    assert.deepEqual(values(other), [], `unexpected android:${other}`);
-  }
   // One attribute per <data> tag, so Android never builds a wider match than intended.
   for (const d of data) assert.equal((d.match(/android:/g) ?? []).length, 1, d);
+});
+
+test("the App Links filter has no other matching rule", () => {
+  const [{ open, body }] = appLinks;
+  const names = (/** @type {string} */ text) => [...text.matchAll(/([\w:.-]+)\s*=/g)].map((m) => m[1]);
+  assert.deepEqual(names(open), ["android:autoVerify"]);
+  // A new element or attribute (ssp, port, mimeType, a relative filter group) could widen the claim.
+  assert.deepEqual([...new Set([...body.matchAll(/<([\w-]+)/g)].map((m) => m[1]))].sort(), ["action", "category", "data"]);
+  const inside = (/** @type {string} */ tag) => [...body.matchAll(new RegExp(`<${tag}\\b[^>]*>`, "g"))].map((m) => m[0]);
+  assert.deepEqual(inside("action").map((e) => attr(e, "name")), EXPECTED.appLinkActions);
+  assert.deepEqual(inside("category").map((e) => attr(e, "name")).sort(), EXPECTED.appLinkCategories);
+  for (const d of inside("data")) {
+    for (const name of names(d)) assert.ok(["android:scheme", "android:host", "android:path", "android:pathPrefix"].includes(name), `unexpected ${name}`);
+  }
 });
 
 test("no custom URL scheme is registered", () => {

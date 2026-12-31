@@ -87,9 +87,14 @@ Checkout opens in the browser. The site gives Stripe Checkout these addresses:
 
 From an `/order-status` link the app keeps one value, `session_id`, and only when it looks like a Checkout session id (`cs_test_...` or `cs_live_...`). It drops every other query value and the fragment. With no usable session id it opens `https://raptcards.com/order-status/` alone, so **the site must show "look up my order" there**, not an error.
 
+The same rule applies inside the app to links the page follows and to "Try again". So the site must:
+
+- put nothing but `session_id` in an `/order-status/` address. A look-up form sent with GET loses its fields; send it with POST or from script.
+- keep nothing under `/order-status/`, and no encoded or other-case spelling of it. The app loads none of those addresses.
+
 The page must also work in the browser. Android opens the app only when the browser hands the link over, and Chrome may keep a redirect that no tap caused. If testing shows that, give the page an "Open in the app" button with an `intent://` link that names the package `com.zerosum.raptcards` and has a browser fallback. Hide that button inside the app (`window.Capacitor?.isNativePlatform()` is true there), because the app blocks `intent:` links other than Scene Viewer.
 
-Known limit: a phone whose System WebView is older than version 83 cannot show the site in the app. The return then lands on the "did not load" page, and the buyer has to look the order up in a browser.
+Known limit: a phone whose System WebView is older than version 83 cannot show the site in the app. The return then lands on the "did not load" page. "Try again" opens the site's home page in the browser, without the order, so the buyer has to look it up there.
 
 ## Cutting a release
 

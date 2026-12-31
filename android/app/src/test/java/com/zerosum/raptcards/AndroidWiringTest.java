@@ -92,6 +92,41 @@ public class AndroidWiringTest {
         };
     }
 
+    private static WebResourceRequest redirect(String url) {
+        final WebResourceRequest plain = request(url, true);
+        return new WebResourceRequest() {
+            @Override
+            public Uri getUrl() {
+                return plain.getUrl();
+            }
+
+            @Override
+            public boolean isForMainFrame() {
+                return true;
+            }
+
+            @Override
+            public boolean isRedirect() {
+                return true;
+            }
+
+            @Override
+            public boolean hasGesture() {
+                return false;
+            }
+
+            @Override
+            public String getMethod() {
+                return plain.getMethod();
+            }
+
+            @Override
+            public Map<String, String> getRequestHeaders() {
+                return plain.getRequestHeaders();
+            }
+        };
+    }
+
     private static void assertOnlyValidatedParts(Intent intent, String url, String targetPackage) {
         assertNotNull(intent);
         assertEquals(Intent.ACTION_VIEW, intent.getAction());
@@ -163,6 +198,37 @@ public class AndroidWiringTest {
         final WebView webView = controller.get().getBridge().getWebView();
         controller.newIntent(cardIntent("https://raptcards.com/order-status/?session_id=nonsense&next=x"));
         assertEquals("https://raptcards.com/order-status/", shadowOf(webView).getLastLoadedUrl());
+    }
+
+    @Test
+    public void anOrderStatusLinkFollowedInThePageIsRebuiltAndRetriedThatWay() {
+        final String order = "https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1";
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebView webView = activity.getBridge().getWebView();
+        final RaptWebViewClient client = (RaptWebViewClient) webView.getWebViewClient();
+
+        assertTrue(client.shouldOverrideUrlLoading(webView, request(order + "&next=x#top", true)));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(order, shadowOf(webView).getLastLoadedUrl());
+
+        client.onReceivedHttpError(webView, request(order, true), new WebResourceResponse("text/plain", "utf-8", null));
+        client.onPageStarted(webView, activity.getBridge().getErrorUrl(), null);
+        assertTrue(client.shouldOverrideUrlLoading(webView, request(RetryMemory.RETRY_LINK, true)));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(order, shadowOf(webView).getLastLoadedUrl());
+    }
+
+    @Test
+    public void aRedirectFromTheRebuiltOrderAddressIsLetThroughOnceThenRebuiltAgain() {
+        final String noisy = "https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1&lang=en";
+        final WebView webView = launchedFromTheHomeScreen().getBridge().getWebView();
+        final RaptWebViewClient client = (RaptWebViewClient) webView.getWebViewClient();
+
+        assertTrue(client.shouldOverrideUrlLoading(webView, redirect(noisy)));
+        assertFalse(client.shouldOverrideUrlLoading(webView, redirect(noisy)));
+        assertTrue(client.shouldOverrideUrlLoading(webView, redirect(noisy)));
+        client.onPageCommitVisible(webView, noisy);
+        assertTrue(client.shouldOverrideUrlLoading(webView, redirect(noisy)));
     }
 
     @Test

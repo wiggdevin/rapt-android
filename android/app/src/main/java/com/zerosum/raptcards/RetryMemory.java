@@ -25,7 +25,16 @@ public final class RetryMemory {
             // Showing the error page must not forget where the user was going.
             return;
         }
-        destination = isRaptPage(url) ? url : null;
+        destination = reopenable(url);
+    }
+
+    /** What may be opened again for a page: the order-status rule applies here too. */
+    private static String reopenable(String url) {
+        final String order = DeepLinkRouter.orderStatus(url);
+        if (order != null) {
+            return order;
+        }
+        return isRaptPage(url) && !DeepLinkRouter.imitatesOrderStatus(url) ? url : null;
     }
 
     public boolean isErrorPage(String url) {

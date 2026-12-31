@@ -75,12 +75,30 @@ test("parses intent filters from the aapt2 xmltree", () => {
     hosts: ["raptcards.com"],
     pathPrefixes: ["/c/", "/e/"],
     paths: ["/order-status", "/order-status/"],
-    otherPaths: [],
+    unexpected: [],
   });
 });
 
 test("a conforming APK passes", () => {
   assert.deepEqual(checkApk(parseBadging(badging), parseIntentFilters(xmltree)), []);
+});
+
+test("any other matching rule on the App Links filter is reported", () => {
+  /** @param {string} block Lines added at the end of the App Links filter. */
+  const withRule = (block) => checkApk(parseBadging(badging), parseIntentFilters(xmltree.replace("\n        E: provider", `\n${block}\n        E: provider`)));
+  /** @param {string} name @param {string} value */
+  const data = (name, value) => `              E: data (line=57)\n                A: http://schemas.android.com/apk/res/android:${name}(0x010103a5)="${value}" (Raw: "${value}")`;
+  // Scheme-specific-part rules match on their own, beside every host and path rule.
+  for (const [name, value] of [["sspPrefix", "//raptcards.com/some-page"], ["ssp", "//raptcards.com/x"], ["sspPattern", ".*"], ["port", "8443"], ["mimeType", "text/plain"], ["query", "a=b"], ["fragmentPrefix", "x"]]) {
+    const problems = withRule(data(name, value));
+    assert.ok(problems.some((p) => p.includes(`unexpected matching rules: ${name}=${value}`)), `${name}: ${JSON.stringify(problems)}`);
+  }
+  const group = withRule("              E: uri-relative-filter-group (line=57)");
+  assert.ok(group.some((p) => /uri-relative-filter-group/.test(p)), JSON.stringify(group));
+  const action = withRule('              E: action (line=57)\n                A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.intent.action.SEND" (Raw: "android.intent.action.SEND")');
+  assert.ok(action.some((p) => /App Links actions are/.test(p)), JSON.stringify(action));
+  const category = withRule('              E: category (line=57)\n                A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.intent.category.APP_BROWSER" (Raw: "android.intent.category.APP_BROWSER")');
+  assert.ok(category.some((p) => /App Links categories are/.test(p)), JSON.stringify(category));
 });
 
 test("contract violations are reported", () => {
@@ -102,7 +120,7 @@ test("contract violations are reported", () => {
   fails(badging, xmltree.replace(/^.*android:path\(.*"\/order-status\/".*\n/m, ""), /App Links paths are/);
   // A prefix would also claim /order-status-anything.
   fails(badging, xmltree.replace('android:path(0x0101002a)="/order-status"', 'android:pathPrefix(0x0101002b)="/order-status"'), /path prefixes/);
-  fails(badging, xmltree.replace('android:path(0x0101002a)="/order-status"', 'android:pathPattern(0x0101002c)="/order-status"'), /unexpected path rules/);
+  fails(badging, xmltree.replace('android:path(0x0101002a)="/order-status"', 'android:pathPattern(0x0101002c)="/order-status"'), /unexpected matching rules/);
   fails(badging, xmltree.replace('"https" (Raw: "https")', '"http" (Raw: "http")'), /schemes/);
   fails(badging, xmltree.replace(/android\.intent\.action\.VIEW/g, "android.intent.action.SEND"), /exactly one VIEW/);
 });

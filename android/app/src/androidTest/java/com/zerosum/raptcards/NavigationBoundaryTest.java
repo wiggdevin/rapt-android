@@ -34,6 +34,8 @@ import org.junit.runner.RunWith;
 public class NavigationBoundaryTest {
 
     private static final String MODEL = "file=https%3A%2F%2Fraptcards.com%2Fmodels%2Fgift.glb";
+    private static final String ORDER_STATUS = "https://raptcards.com/order-status/";
+    private static final String PAID = ORDER_STATUS + "?session_id=cs_test_SAMPLE1";
 
     @Rule
     public final DeviceShell shell = new DeviceShell();
@@ -86,6 +88,52 @@ public class NavigationBoundaryTest {
     public void aCardLinkTappedOnAPageStaysInTheWebView() {
         assertFalse(shell.askFromPage(OTHER_CARD));
         shell.awaitFailedLoads(OTHER_CARD, 1);
+        assertNoUnverifiedIntents();
+    }
+
+    @Test
+    public void anOrderStatusLinkInThePageLoadsOnlyWhatTheRuleKeeps() {
+        // Extra values removed.
+        assertTrue(shell.askFromPage(PAID + "&next=x#top"));
+        shell.awaitFailedLoads(PAID, 1);
+        shell.awaitRetryPage(2);
+        // Duplicate ids.
+        assertTrue(shell.askFromPage(PAID + "&session_id=cs_live_SAMPLE2"));
+        shell.awaitFailedLoads(ORDER_STATUS, 1);
+        shell.awaitRetryPage(3);
+        // An invalid id.
+        assertTrue(shell.askFromPage(ORDER_STATUS + "?session_id=bad&next=x"));
+        shell.awaitFailedLoads(ORDER_STATUS, 2);
+        shell.awaitRetryPage(4);
+        assertEquals(Arrays.asList(HOME, PAID, ORDER_STATUS, ORDER_STATUS), shell.recorder().failed);
+        assertNoUnverifiedIntents();
+    }
+
+    @Test
+    public void tryAgainOnAnOrderStatusPageKeepsOnlyTheSession() {
+        assertTrue(shell.askFromPage(PAID + "&next=x"));
+        shell.awaitFailedLoads(PAID, 1);
+        shell.awaitRetryPage(2);
+
+        shell.tapTryAgain();
+
+        shell.awaitFailedLoads(PAID, 2);
+        assertEquals(Arrays.asList(HOME, PAID, PAID), shell.recorder().failed);
+    }
+
+    @Test
+    public void anImitationOfTheOrderStatusPageInThePageLoadsNothing() {
+        for (String url : new String[] {
+            "https://raptcards.com/order-status%2F?session_id=cs_test_SAMPLE1",
+            "https://raptcards.com/order-status/extra?session_id=cs_test_SAMPLE1",
+            "https://raptcards.com/order%2Dstatus/",
+        }) {
+            assertTrue(url, shell.askFromPage(url));
+        }
+        // The control: a page the app does allow loads, so the refusals above would have too.
+        assertFalse(shell.askFromPage(OTHER_CARD));
+        shell.awaitFailedLoads(OTHER_CARD, 1);
+        assertEquals(Arrays.asList(HOME, OTHER_CARD), shell.recorder().failed);
         assertNoUnverifiedIntents();
     }
 

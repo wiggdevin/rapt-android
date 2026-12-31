@@ -65,6 +65,18 @@ public class RetryMemoryTest {
     }
 
     @Test
+    public void onlyTheRebuiltOrderStatusAddressIsRemembered() {
+        final String order = "https://raptcards.com/order-status/";
+        RetryMemory memory = new RetryMemory(ERROR);
+        memory.onPageStarted("https://raptcards.com/order-status?session_id=cs_test_A&next=x#top");
+        assertEquals(order + "?session_id=cs_test_A", memory.retryTarget(ERROR, RetryMemory.RETRY_LINK));
+        memory.onPageStarted(order + "?session_id=cs_test_A&session_id=cs_live_B");
+        assertEquals(order, memory.retryTarget(ERROR, RetryMemory.RETRY_LINK));
+        memory.onPageStarted("https://raptcards.com/order-status/extra");
+        assertNull(memory.retryTarget(ERROR, RetryMemory.RETRY_LINK));
+    }
+
+    @Test
     public void worksWithoutAnErrorPage() {
         RetryMemory memory = new RetryMemory(null);
         memory.onPageStarted(CARD);
