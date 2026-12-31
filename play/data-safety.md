@@ -59,7 +59,7 @@ These come from the app's code and its built packages in the release pipeline pu
 | Area | Fact |
 |---|---|
 | Camera | Used for live AR, only by `https://raptcards.com`. The native app does not store or send live frames. What the site does with them: **pending owner verification**, by checking the player that ships. |
-| Photos and files | The app **can** use files the user chooses. A file input in the page opens the system picker or the camera app. A photo taken this way is saved in the app's private storage and given to the page, which can upload it. The app has no broad storage permission. |
+| Photos and files | The app **can** use files the user chooses. A file input in the page opens the system picker or the camera app. A photo taken this way is saved in the app's own `Pictures` folder on external storage and given to the page, which can upload it. Other apps with the storage permission can read that folder on Android 9 and earlier, and some still can on Android 10. The app has no broad storage permission. |
 | Microphone, location, contacts | No permission. Page requests for the microphone or location are denied. |
 | Advertising ID | No permission. The build check fails if one appears. |
 | Analytics and crash reports | None in the native app. |
