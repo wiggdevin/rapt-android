@@ -116,6 +116,12 @@ jobs:
           # One line: the action runs each line in its own shell. RaptRequests is what the WebView
           # reported for each request in the frame tests. The other log lines name a failed test.
           script: adb logcat -G 16M; ./gradlew --no-daemon :app:connectedDebugAndroidTest; status=$?; adb logcat -d -s RaptRequests:I; grep -rhs RaptRequests app/build/outputs/androidTest-results | head -n 300; [ "$status" -eq 0 ] || adb logcat -d -s TestRunner:V AndroidRuntime:E | tail -n 300; exit "$status"
+      # Gradle succeeds when no test ran. Name every test class here: npm test fails until it is.
+      - name: Each test class ran, and only the known skip was skipped
+        run: |
+          node scripts/check-instrumented.mjs android/app/build/outputs/androidTest-results \
+            --skip AppLinkTest#anOrderStatusLinkOpensTheOrderInTheApp \
+            AppLinkTest FrameRequestTest NavigationBoundaryTest RetryPageTest WebViewLockdownTest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
