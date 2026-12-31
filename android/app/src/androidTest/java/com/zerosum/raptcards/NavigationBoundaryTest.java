@@ -16,8 +16,10 @@ import android.content.Intent;
 import androidx.test.espresso.intent.Intents;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SdkSuppress;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 import org.hamcrest.Description;
 import org.hamcrest.Matcher;
@@ -151,7 +153,7 @@ public class NavigationBoundaryTest {
         assertNoUnverifiedIntents();
     }
 
-    /** The WebView asks the navigation hook about none of these loads. */
+    /** The WebView asks the app about none of the blank frames, and its navigation hook about none. */
     @Test
     public void framesOfTheSiteAndBlankFramesStillLoad() {
         shell.recorder().serve(HOME + "frame", "<title>OWN</title>");
@@ -161,6 +163,11 @@ public class NavigationBoundaryTest {
             shell.evaluate("[frames[0].document.title, frames[1].document.title, frames[2].location.href].join(' ')")
         );
         assertTrue(shell.recorder().frameAnswers.isEmpty());
+        // The frame with an address was put to the app as a request; no about: address was.
+        final List<String> asked = new ArrayList<>();
+        shell.recorder().requests.forEach(request -> asked.add(request.getUrl().toString()));
+        assertTrue(asked.toString(), asked.contains(HOME + "frame"));
+        assertFalse(asked.toString(), asked.stream().anyMatch(url -> url.startsWith("about:")));
     }
 
     private static String sceneViewer(String query) {
