@@ -52,6 +52,9 @@ public class AppLinkTest {
             HOME,
             "https://raptcards.com/shop",
             "https://raptcards.com/help",
+            "https://raptcards.com/c",
+            "https://raptcards.com/cart",
+            "https://raptcards.com/events",
             "https://www.raptcards.com/c/SAMPLE_1",
             "https://example.com/c/SAMPLE_1",
             "http://raptcards.com/c/SAMPLE_1",
@@ -69,7 +72,7 @@ public class AppLinkTest {
 
     @Test
     public void aLinkFollowedWhileTheAppIsOpenLoadsOnTheSameScreen() throws IOException {
-        openSiteLinksInTheApp();
+        approveTheSite();
         final MainActivity first = shell.launch(DeviceShell.launcher());
         shell.awaitRetryPage(1);
 
@@ -93,21 +96,21 @@ public class AppLinkTest {
     }
 
     private void assertOpensInTheApp(String link, String loaded) throws IOException {
-        openSiteLinksInTheApp();
+        approveTheSite();
         shell.launch(DeviceShell.view(link));
         shell.awaitRetryPage(1);
         assertEquals(Collections.singletonList(loaded), shell.recorder().failed);
     }
 
     /**
-     * Stands in for domain verification, which needs the site's assetlinks.json and a network. This
-     * is the "Open supported links" switch in system settings.
+     * Stands in for domain verification, which needs the site's assetlinks.json. State 2 is
+     * "approved", and Android applies it only to a domain an autoVerify filter declares.
      */
-    private void openSiteLinksInTheApp() throws IOException {
-        final String output = shellCommand("pm set-app-links-user-selection --user cur --package " + context.getPackageName() + " true raptcards.com");
+    private void approveTheSite() throws IOException {
+        final String output = shellCommand("pm set-app-links --package " + context.getPackageName() + " 2 raptcards.com");
         final ResolveInfo handler = context.getPackageManager().resolveActivity(DeviceShell.view(CARD), PackageManager.MATCH_DEFAULT_ONLY);
         assertNotNull(output, handler);
-        assertEquals(output + shellCommand("pm get-app-links --user cur " + context.getPackageName()), context.getPackageName(), handler.activityInfo.packageName);
+        assertEquals(output + shellCommand("pm get-app-links " + context.getPackageName()), context.getPackageName(), handler.activityInfo.packageName);
     }
 
     /** The screens of this app that accept a link, asking only about this package. */

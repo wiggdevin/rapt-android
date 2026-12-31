@@ -91,6 +91,7 @@ public class NavigationBoundaryTest {
 
     @Test
     public void aCraftedCardLinkFromAnotherAppLoadsNothing() {
+        final String retryPage = shell.onMain(() -> shell.webView().getUrl());
         for (String link : new String[] {
             "https://raptcards.com/c/%2e%2e/account",
             "https://raptcards.com/c/SAMPLE_1/../../account",
@@ -98,10 +99,11 @@ public class NavigationBoundaryTest {
             "https://raptcards.com.evil.example/c/SAMPLE_1",
             "http://raptcards.com/c/SAMPLE_1",
         }) {
-            shell.handOver(DeviceShell.view(link));
+            // Read straight away: a later load would replace this one before it could fail.
+            assertEquals(link, retryPage, shell.handOver(DeviceShell.view(link)));
         }
-        // A good link afterwards: it is the only thing loaded since the app opened.
-        shell.handOver(DeviceShell.view(OTHER_CARD));
+        // The control: a good link shows at once, so the checks above would have seen a load.
+        assertEquals(OTHER_CARD, shell.handOver(DeviceShell.view(OTHER_CARD)));
         shell.awaitFailedLoads(OTHER_CARD, 1);
         assertEquals(Arrays.asList(HOME, OTHER_CARD), shell.recorder().failed);
         assertNoUnverifiedIntents();
@@ -111,8 +113,11 @@ public class NavigationBoundaryTest {
     public void aSceneViewerLinkCannotCarryACardOutOfTheApp() {
         for (String query : new String[] {
             "file=https%3A%2F%2Fraptcards.com%2Fc%2FSAMPLE_1.glb",
+            "file=https%3A%2F%2Fraptcards.com%2Fe%2FSAMPLE_1.glb",
+            "file=https%3A%2F%2Fraptcards.com%2FC%2FSAMPLE_1.glb",
             MODEL + "&link=https%3A%2F%2Fraptcards.com%2Fc%2FSAMPLE_1",
-            MODEL + "&title=raptcards.com%2Fc%2FSAMPLE_1",
+            // No underscore: a title may not hold one anyway, which would hide the path rule.
+            MODEL + "&title=raptcards.com%2Fc%2FABC123",
         }) {
             assertTrue(query, shell.askFromPage(sceneViewer(query)));
         }
