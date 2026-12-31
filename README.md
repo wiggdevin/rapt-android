@@ -61,9 +61,9 @@ Run `npm run typecheck && npm test && npm run build` before opening a pull reque
 
 1. `verify`: install with `--ignore-scripts`, typecheck, tests, `cap sync`, and a check that the committed native project matches what `cap sync` generates.
 2. `android`: Gradle unit tests, lint, debug APK, unsigned release APK and bundle, then `verify-apk.mjs` against both built APKs (the release one must not be debuggable). The debug APK and reports are uploaded as an artifact.
-3. `instrumented`: the tests in `android/app/src/androidTest` on an Android 14 emulator. WebView traffic never reaches the site in this job, because it goes to a closed port or to a test's own server on the emulator. The rest of the emulator is not cut off.
+3. `instrumented`: the tests in `android/app/src/androidTest` on an Android 14 emulator. WebView traffic never reaches the site in this job, because it goes to a closed port or to a test's own server on the emulator. The rest of the emulator is not cut off. A second step reads the XML reports and fails the job unless every test class it names ran a test and only the skip it names was skipped.
 
-`secret-scan.yml` runs gitleaks on every commit. CI reads no credential that we create or store. The job token GitHub issues to every run, which the scan uses, is not one of them. Every action in every workflow is pinned to a commit SHA.
+`secret-scan.yml` runs gitleaks on every commit. CI reads no credential that we create or store. It uses only the job token GitHub issues to every run, which is read-only: the repository's contents and metadata, and for the secret scan its pull requests. Every action in every workflow is pinned to a commit SHA.
 
 ## Layout
 
