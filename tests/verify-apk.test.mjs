@@ -43,6 +43,10 @@ const xmltree = `N: android=http://schemas.android.com/apk/res/android (line=2)
                 A: http://schemas.android.com/apk/res/android:pathPrefix(0x0101002b)="/c/" (Raw: "/c/")
               E: data (line=54)
                 A: http://schemas.android.com/apk/res/android:pathPrefix(0x0101002b)="/e/" (Raw: "/e/")
+              E: data (line=55)
+                A: http://schemas.android.com/apk/res/android:path(0x0101002a)="/order-status" (Raw: "/order-status")
+              E: data (line=56)
+                A: http://schemas.android.com/apk/res/android:path(0x0101002a)="/order-status/" (Raw: "/order-status/")
         E: provider (line=60)
           A: http://schemas.android.com/apk/res/android:name(0x01010003)="androidx.core.content.FileProvider" (Raw: "androidx.core.content.FileProvider")
 `;
@@ -70,6 +74,7 @@ test("parses intent filters from the aapt2 xmltree", () => {
     schemes: ["https"],
     hosts: ["raptcards.com"],
     pathPrefixes: ["/c/", "/e/"],
+    paths: ["/order-status", "/order-status/"],
     otherPaths: [],
   });
 });
@@ -93,6 +98,11 @@ test("contract violations are reported", () => {
   fails(badging, xmltree.replace(/^.*autoVerify.*\n/m, ""), /not autoVerify/);
   fails(badging, xmltree.replace('"raptcards.com" (Raw: "raptcards.com")', '"evil.example" (Raw: "evil.example")'), /hosts/);
   fails(badging, xmltree.replace('"/e/" (Raw: "/e/")', '"/" (Raw: "/")'), /path prefixes/);
+  fails(badging, xmltree.replace('"/order-status" (Raw: "/order-status")', '"/account" (Raw: "/account")'), /App Links paths are/);
+  fails(badging, xmltree.replace(/^.*android:path\(.*"\/order-status\/".*\n/m, ""), /App Links paths are/);
+  // A prefix would also claim /order-status-anything.
+  fails(badging, xmltree.replace('android:path(0x0101002a)="/order-status"', 'android:pathPrefix(0x0101002b)="/order-status"'), /path prefixes/);
+  fails(badging, xmltree.replace('android:path(0x0101002a)="/order-status"', 'android:pathPattern(0x0101002c)="/order-status"'), /unexpected path rules/);
   fails(badging, xmltree.replace('"https" (Raw: "https")', '"http" (Raw: "http")'), /schemes/);
   fails(badging, xmltree.replace(/android\.intent\.action\.VIEW/g, "android.intent.action.SEND"), /exactly one VIEW/);
 });
