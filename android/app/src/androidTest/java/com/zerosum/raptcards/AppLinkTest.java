@@ -11,14 +11,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.os.ParcelFileDescriptor;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SdkSuppress;
 import androidx.test.platform.app.InstrumentationRegistry;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -152,10 +148,10 @@ public class AppLinkTest {
      * "approved", and Android applies it only to a domain an autoVerify filter declares.
      */
     private void approveTheSite() throws IOException {
-        final String output = shellCommand("pm set-app-links --package " + context.getPackageName() + " 2 raptcards.com");
+        final String output = DeviceShell.shellCommand("pm set-app-links --package " + context.getPackageName() + " 2 raptcards.com");
         final ResolveInfo handler = context.getPackageManager().resolveActivity(DeviceShell.view(CARD), PackageManager.MATCH_DEFAULT_ONLY);
         assertNotNull(output, handler);
-        assertEquals(output + shellCommand("pm get-app-links " + context.getPackageName()), context.getPackageName(), handler.activityInfo.packageName);
+        assertEquals(output + DeviceShell.shellCommand("pm get-app-links " + context.getPackageName()), context.getPackageName(), handler.activityInfo.packageName);
     }
 
     /** The screens of this app that accept a link, asking only about this package. */
@@ -167,18 +163,5 @@ public class AppLinkTest {
             names.add(info.activityInfo.name);
         }
         return names;
-    }
-
-    private static String shellCommand(String command) throws IOException {
-        final ParcelFileDescriptor output = InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand(command);
-        try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(output)) {
-            final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            final byte[] buffer = new byte[4096];
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                bytes.write(buffer, 0, read);
-            }
-            return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
-        }
     }
 }
