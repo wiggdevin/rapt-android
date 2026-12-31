@@ -40,6 +40,15 @@ test("CI runs the full gate and never touches secrets", () => {
   assert.doesNotMatch(ci, /^\s*environment:/m);
 });
 
+test("CI checks that every instrumented test class ran", () => {
+  const ci = read(".github/workflows/ci.yml");
+  const commands = ci.match(/^ +node scripts\/check-instrumented\.mjs (?:.*\\\n)*.*$/gm) ?? [];
+  const named = commands.flatMap((command) => command.split(/[\s\\]+/).filter((word) => /^\w+Test$/.test(word)));
+  const classes = tracked.filter((f) => /^android\/app\/src\/androidTest\/.*Test\.java$/.test(f)).map((f) => f.replace(/^.*\/|\.java$/g, ""));
+  assert.ok(classes.length > 0, "no instrumented test classes found");
+  assert.deepEqual([...new Set(named)].sort(), classes.sort());
+});
+
 test("the release workflow signs only inside the protected environment", () => {
   const release = read(".github/workflows/android-release.yml");
   assert.match(release, /^    environment: play-release$/m);
