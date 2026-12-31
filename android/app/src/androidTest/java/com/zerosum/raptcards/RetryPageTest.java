@@ -1,7 +1,6 @@
 package com.zerosum.raptcards;
 
 import static com.zerosum.raptcards.DeviceShell.CARD;
-import static com.zerosum.raptcards.DeviceShell.HOME;
 import static com.zerosum.raptcards.DeviceShell.OTHER_CARD;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -51,13 +50,10 @@ public class RetryPageTest {
         shell.awaitRetryPage(2);
         shell.tapTryAgain();
         shell.awaitFailedLoads(OTHER_CARD, 2);
-        assertEquals(Arrays.asList(HOME, OTHER_CARD, OTHER_CARD), shell.recorder().failed);
+        assertEquals(Arrays.asList(CARD, OTHER_CARD, OTHER_CARD), shell.recorder().failed);
     }
 
-    /**
-     * The card that failed before the screen was recreated. RetryMemory belongs to one screen, and
-     * the link was removed from the intent, so the new screen starts on the home page.
-     */
+    /** Without this the new screen would start on the home page and Try again would lose the card. */
     @Test
     public void theCardThatFailedIsStillRememberedAfterRecreation() {
         shell.launch(DeviceShell.viewInApp(CARD));
@@ -67,6 +63,7 @@ public class RetryPageTest {
         shell.awaitRetryPage(1);
         shell.tapTryAgain();
 
-        shell.awaitFailedLoads(CARD, 1);
+        shell.awaitFailedLoads(CARD, 2);
+        assertEquals(Arrays.asList(CARD, CARD), shell.recorder().failed);
     }
 }

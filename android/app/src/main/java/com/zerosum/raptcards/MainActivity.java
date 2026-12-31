@@ -15,11 +15,15 @@ public class MainActivity extends BridgeActivity {
 
     private static final String CONFIG_ASSET = "capacitor.config.json";
 
+    private RetryMemory retryMemory;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         // Validate the launch link and strip it from the intent before Capacitor or any plugin
         // can read the raw value.
-        final String launchLink = takeLink(getIntent());
+        final String intentLink = takeLink(getIntent());
+        // A recreated screen goes back to the page it was failing to show.
+        final String launchLink = intentLink != null ? intentLink : (String) getLastCustomNonConfigurationInstance();
         if (launchLink != null) {
             // Start on the card itself: one page load, and no home page behind it in history.
             config = configStartingAt(launchLink);
@@ -31,7 +35,7 @@ public class MainActivity extends BridgeActivity {
         if (bridge == null || bridge.getWebView() == null) {
             return;
         }
-        final RetryMemory retryMemory = new RetryMemory(bridge.getErrorUrl());
+        retryMemory = new RetryMemory(bridge.getErrorUrl());
         final NavigationHandler navigation = new NavigationHandler(
             new ShellActions(this, bridge.getWebView()),
             retryMemory,
@@ -54,6 +58,18 @@ public class MainActivity extends BridgeActivity {
         if (link != null) {
             openCard(link);
         }
+    }
+
+    /**
+     * Kept while the screen is recreated (a font size change, for example), in this process only: a
+     * card link is never saved.
+     *
+     * @return what "Try again" would open, or {@code null} when the retry page is not showing
+     */
+    @Override
+    @SuppressWarnings("deprecation")
+    public Object onRetainCustomNonConfigurationInstance() {
+        return retryMemory == null ? null : retryMemory.retryTarget(bridge.getWebView().getUrl(), RetryMemory.RETRY_LINK);
     }
 
     private void openCard(String link) {
