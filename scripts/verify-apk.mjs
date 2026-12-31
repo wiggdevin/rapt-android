@@ -4,10 +4,13 @@
 // what actually ships after Gradle merged every plugin manifest.
 //
 //   node scripts/verify-apk.mjs android/app/build/outputs/apk/debug/app-debug.apk
+//
+// On a signed release build it also checks the versionCode (see version-code.mjs).
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readOffset, versionCodeProblems } from "./version-code.mjs";
 
 export const EXPECTED = Object.freeze({
   packageName: "com.zerosum.raptcards",
@@ -169,6 +172,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const badging = parseBadging(run(["dump", "badging", apk]));
   const filters = parseIntentFilters(run(["dump", "xmltree", "--file", "AndroidManifest.xml", apk]));
   const problems = checkApk(badging, filters, { release });
+  // Only the release workflow has the upload keystore, so this is a build that could reach Play.
+  if (process.env.RAPT_UPLOAD_KEYSTORE_FILE) {
+    problems.push(...versionCodeProblems({ versionCode: badging.versionCode, runNumber: process.env.GITHUB_RUN_NUMBER, offset: readOffset() }));
+  }
   console.log(JSON.stringify({ apk, ...badging, appLinks: filters.filter((f) => f.autoVerify) }, null, 2));
   if (problems.length > 0) {
     for (const p of problems) console.error(`FAIL: ${p}`);

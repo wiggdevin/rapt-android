@@ -1,7 +1,8 @@
 name: Android Play Store Release
 
 # Builds the signed release bundle and, when asked, uploads it to Google Play.
-# Signing material lives only in the `play-release` protected environment (required reviewers).
+# Signing material lives only in the `play-release` protected environment (required reviewers,
+# deployments from `main` only). A release is started by hand: a tag starts nothing.
 # Nothing here runs on pull requests, so forks can never reach the secrets.
 on:
   workflow_dispatch:
@@ -20,8 +21,6 @@ on:
         type: choice
         default: draft
         options: [draft, completed]
-  push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: read
@@ -57,8 +56,6 @@ jobs:
     timeout-minutes: 45
     environment: play-release
     env:
-      # Play needs a versionCode that only goes up. Run numbers do; the offset lets it jump if ever needed.
-      RAPT_VERSION_CODE_OFFSET: ${{ vars.RAPT_VERSION_CODE_OFFSET || '0' }}
       # Optional media host for 3D models. Empty means raptcards.com alone.
       RAPT_MEDIA_HOST: ${{ vars.RAPT_MEDIA_HOST }}
       HAS_PLAY_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
@@ -89,8 +86,9 @@ jobs:
       - run: npm test
       - run: npm run build
 
+      # The run number plus the committed offset (android/version-code-offset.txt).
       - name: Compute versionCode
-        run: echo "RAPT_VERSION_CODE=$(( GITHUB_RUN_NUMBER + RAPT_VERSION_CODE_OFFSET ))" >> "$GITHUB_ENV"
+        run: node scripts/version-code.mjs >> "$GITHUB_ENV"
 
       - name: Write the upload keystore to a temp file
         env:
@@ -133,7 +131,7 @@ jobs:
           path: android/app/build/outputs/bundle/release/app-release.aab
 
       - name: Upload to Google Play
-        if: ${{ (github.event_name == 'push' || inputs.upload) && env.HAS_PLAY_CREDENTIALS == 'true' }}
+        if: ${{ inputs.upload && env.HAS_PLAY_CREDENTIALS == 'true' }}
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -143,7 +141,7 @@ jobs:
           status: ${{ inputs.status || 'draft' }}
 
       - name: Upload was requested but Play credentials are missing
-        if: ${{ (github.event_name == 'push' || inputs.upload) && env.HAS_PLAY_CREDENTIALS != 'true' }}
+        if: ${{ inputs.upload && env.HAS_PLAY_CREDENTIALS != 'true' }}
         run: |
           echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set in the play-release environment; the signed bundle is attached as an artifact"
           exit 1
