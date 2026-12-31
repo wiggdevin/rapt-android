@@ -1,0 +1,282 @@
+package com.zerosum.raptcards;
+
+import static org.junit.Assert.assertTrue;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.SystemClock;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
+import androidx.webkit.ProxyConfig;
+import androidx.webkit.ProxyController;
+import androidx.webkit.WebViewFeature;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import org.json.JSONObject;
+import org.junit.rules.ExternalResource;
+
+/**
+ * Drives the installed app on a device or emulator.
+ *
+ * <p>The WebView's traffic goes to a closed port, so no test reaches raptcards.com and every page
+ * from the network fails the same way, while the bundled retry page still loads. The app's own
+ * WebViewClient keeps doing the work: the recorder around it only notes what it was asked.
+ */
+final class DeviceShell extends ExternalResource {
+
+    static final String HOME = "https://raptcards.com/";
+    static final String CARD = "https://raptcards.com/c/SAMPLE_1";
+    static final String OTHER_CARD = "https://raptcards.com/c/SAMPLE_2";
+    static final String RETRY_TITLE = "Rapt cARds: page did not load";
+
+    private static final long TIMEOUT_MS = 30_000;
+
+    private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+    private final Context context = instrumentation.getTargetContext();
+
+    private volatile MainActivity activity;
+    private volatile Recorder recorder;
+    private volatile boolean resumed;
+
+    private final ActivityLifecycleCallback watcher = (Activity changed, Stage stage) -> {
+        if (!(changed instanceof MainActivity)) {
+            return;
+        }
+        if (stage == Stage.CREATED) {
+            // Straight after onCreate, in the same main thread message, so no WebView callback has
+            // run yet and the recorder sees every one.
+            final MainActivity created = (MainActivity) changed;
+            final WebView webView = created.getBridge().getWebView();
+            resumed = false;
+            recorder = new Recorder(webView.getWebViewClient(), created.getBridge().getErrorUrl());
+            webView.setWebViewClient(recorder);
+            activity = created;
+        } else if (stage == Stage.RESUMED && changed == activity) {
+            resumed = true;
+        }
+    };
+
+    static Intent launcher() {
+        return new Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setClass(InstrumentationRegistry.getInstrumentation().getTargetContext(), MainActivity.class);
+    }
+
+    /** A link as another app sends it: no package and no component, so Android picks the handler. */
+    static Intent view(String url) {
+        return new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE);
+    }
+
+    /** The same link aimed at this app, for tests that are not about Android's routing. */
+    static Intent viewInApp(String url) {
+        return view(url).setClass(InstrumentationRegistry.getInstrumentation().getTargetContext(), MainActivity.class);
+    }
+
+    @Override
+    protected void before() throws Throwable {
+        cutTheNetwork();
+        ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(watcher);
+    }
+
+    @Override
+    protected void after() {
+        final MainActivity open = activity;
+        if (open != null) {
+            instrumentation.runOnMainSync(open::finishAndRemoveTask);
+            await("the app to close", open::isDestroyed);
+        }
+        ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(watcher);
+    }
+
+    private static void cutTheNetwork() throws InterruptedException {
+        assertTrue("this WebView cannot redirect its traffic", WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE));
+        // Without this feature Capacitor fetches pages itself, around the WebView's proxy.
+        assertTrue("this WebView is too old for the tests", WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT));
+        final CountDownLatch applied = new CountDownLatch(1);
+        ProxyController.getInstance().setProxyOverride(new ProxyConfig.Builder().addProxyRule("127.0.0.1:9").build(), Runnable::run, applied::countDown);
+        assertTrue("the proxy override was not applied", applied.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+    }
+
+    /** Starts the app from nothing with this intent. */
+    MainActivity launch(Intent intent) {
+        activity = null;
+        context.startActivity(new Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        await("the app to open", () -> activity != null && resumed);
+        return activity;
+    }
+
+    /** Sends an intent the way another app would while this one is open. */
+    void deliver(Intent intent) {
+        context.startActivity(new Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    /** Hands the open screen a new intent and returns once it has handled it. */
+    void handOver(Intent intent) {
+        final MainActivity open = activity;
+        instrumentation.runOnMainSync(() -> instrumentation.callActivityOnNewIntent(open, new Intent(intent)));
+    }
+
+    /** Destroys the screen, its bridge and its WebView, and builds new ones, as a font size change does. */
+    MainActivity recreate() {
+        final MainActivity old = activity;
+        instrumentation.runOnMainSync(old::recreate);
+        await("the screen to be recreated", () -> activity != old && resumed);
+        return activity;
+    }
+
+    MainActivity activity() {
+        return activity;
+    }
+
+    /** The recorder of the current screen. A recreated screen has a new one. */
+    Recorder recorder() {
+        return recorder;
+    }
+
+    <T> T onMain(Supplier<T> read) {
+        final AtomicReference<T> value = new AtomicReference<>();
+        instrumentation.runOnMainSync(() -> value.set(read.get()));
+        return value.get();
+    }
+
+    WebView webView() {
+        return activity.getBridge().getWebView();
+    }
+
+    String title() {
+        return onMain(() -> webView().getTitle());
+    }
+
+    void load(String url) {
+        instrumentation.runOnMainSync(() -> webView().loadUrl(url));
+    }
+
+    /** Runs script on the page that is showing and returns its result as JSON. */
+    String evaluate(String script) {
+        final AtomicReference<String> result = new AtomicReference<>();
+        instrumentation.runOnMainSync(() -> webView().evaluateJavascript(script, result::set));
+        await("the script to finish", () -> result.get() != null);
+        return result.get();
+    }
+
+    /**
+     * Has the page try to go to an address, as a tapped link does.
+     *
+     * @return the app's answer: true when it kept the WebView from loading the address
+     */
+    boolean askFromPage(String url) {
+        final Recorder current = recorder;
+        final int before = current.answers.size();
+        evaluate("window.location.href = " + JSONObject.quote(url) + "; 0");
+        await("the app to answer for " + url, () -> current.answers.size() > before);
+        return current.answers.get(before);
+    }
+
+    void tapTryAgain() {
+        evaluate("document.querySelector('a').click(); 0");
+    }
+
+    /** Waits until the bundled retry page has loaded this many times on the current screen. */
+    void awaitRetryPage(int times) {
+        await("retry page load " + times, () -> recorder.retryPages.get() >= times && RETRY_TITLE.equals(title()));
+    }
+
+    void awaitFailedLoads(String url, int times) {
+        await(times + " failed load(s) of " + url, () -> recorder.failed.stream().filter(url::equals).count() >= times);
+    }
+
+    void await(String what, BooleanSupplier reached) {
+        final long end = SystemClock.elapsedRealtime() + TIMEOUT_MS;
+        while (!reached.getAsBoolean()) {
+            if (SystemClock.elapsedRealtime() > end) {
+                final Recorder current = recorder;
+                throw new AssertionError("Timed out waiting for " + what + (current == null ? "" : ". Failed loads: " + current.failed));
+            }
+            SystemClock.sleep(50);
+        }
+    }
+
+    /** Passes every callback the app overrides on to the app's client. */
+    static final class Recorder extends WebViewClient {
+
+        /** Main frame addresses that failed to load, oldest first. */
+        final List<String> failed = new CopyOnWriteArrayList<>();
+
+        /** What the app answered each time the page asked to go somewhere. */
+        final List<Boolean> answers = new CopyOnWriteArrayList<>();
+
+        final AtomicInteger retryPages = new AtomicInteger();
+
+        private final WebViewClient app;
+        private final String retryPageUrl;
+
+        Recorder(WebViewClient app, String retryPageUrl) {
+            assertTrue("the app's WebViewClient is not attached", app instanceof RaptWebViewClient);
+            this.app = app;
+            this.retryPageUrl = retryPageUrl;
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            final boolean answer = app.shouldOverrideUrlLoading(view, request);
+            if (request.isForMainFrame()) {
+                answers.add(answer);
+            }
+            return answer;
+        }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            return app.shouldInterceptRequest(view, request);
+        }
+
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            app.onPageStarted(view, url, favicon);
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            app.onPageFinished(view, url);
+            if (url.equals(retryPageUrl)) {
+                retryPages.incrementAndGet();
+            }
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            app.onReceivedError(view, request, error);
+            if (request.isForMainFrame()) {
+                failed.add(String.valueOf(request.getUrl()));
+            }
+        }
+
+        @Override
+        public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+            app.onReceivedHttpError(view, request, response);
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            return app.onRenderProcessGone(view, detail);
+        }
+    }
+}
