@@ -109,6 +109,8 @@ public class NavigationPolicyTest {
             "https://localhost/offline.html",
             "about:blank#x",
             "about:blank?x=1",
+            "about:srcdoc#x",
+            "about:srcdoc?x=1",
             "http://raptcards.com/",
             SceneViewerLinkTest.GOOD,
             "intent://evil.example/#Intent;scheme=https;end;",

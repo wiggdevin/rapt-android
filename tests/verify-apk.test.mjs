@@ -110,7 +110,14 @@ test("contract violations are reported", () => {
   fails(badging.replace("targetSdkVersion:'36'", "targetSdkVersion:'35'"), xmltree, /targetSdk is 35/);
   fails(badging.replace("com.zerosum.raptcards", "com.example.app"), xmltree, /package is/);
   fails(badging.replace("uses-permission: name='android.permission.CAMERA'\n", ""), xmltree, /missing permission android\.permission\.CAMERA/);
-  fails(`${badging}uses-permission: name='android.permission.RECORD_AUDIO'\n`, xmltree, /forbidden permission/);
+  // Named one by one, so that dropping any of them from the script fails here.
+  for (const permission of [
+    ...["RECORD_AUDIO", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION", "READ_CONTACTS", "WRITE_CONTACTS"],
+    ...["READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_PHONE_STATE", "READ_SMS"],
+    ...["SYSTEM_ALERT_WINDOW", "REQUEST_INSTALL_PACKAGES", "QUERY_ALL_PACKAGES"],
+  ].map((name) => `android.permission.${name}`).concat("com.google.android.gms.permission.AD_ID")) {
+    fails(`${badging}uses-permission: name='${permission}'\n`, xmltree, new RegExp(`forbidden permission ${permission.replaceAll(".", "\\.")}$`));
+  }
   fails(`${badging}  uses-feature: name='android.hardware.camera'\n`, xmltree, /must be optional/);
   fails(badging, xmltree, /debuggable/, { release: true });
   fails(badging, xmltree.replace(/^.*autoVerify.*\n/m, ""), /not autoVerify/);

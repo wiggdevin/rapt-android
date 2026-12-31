@@ -3,23 +3,33 @@ package com.zerosum.raptcards;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Environment;
+import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import androidx.core.content.FileProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SdkSuppress;
 import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebViewClient;
+import com.getcapacitor.plugin.CapacitorCookies;
+import com.getcapacitor.plugin.CapacitorHttp;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.json.JSONObject;
 import org.junit.Before;
@@ -116,6 +126,125 @@ public class WebViewLockdownTest {
     @Test
     public void capacitorsCookieAndHttpObjectsAreNotOnThePage() {
         assertEquals("\"undefined undefined\"", shell.evaluate("typeof window.CapacitorCookiesAndroidInterface + ' ' + typeof window.CapacitorHttpAndroidInterface"));
+    }
+
+    @Test
+    public void thirdPartyCookiesAreOff() {
+        assertFalse(shell.onMain(() -> CookieManager.getInstance().acceptThirdPartyCookies(shell.webView())));
+        // Capacitor switches them on before the shell loads, so lockDown has to switch them off.
+        assertFalse(shell.onMain(() -> {
+            CookieManager.getInstance().setAcceptThirdPartyCookies(shell.webView(), true);
+            RaptShellPlugin.lockDown(shell.webView());
+            return CookieManager.getInstance().acceptThirdPartyCookies(shell.webView());
+        }));
+    }
+
+    /**
+     * The page talks to Capacitor's three built-in plugins the way its own script would. The shell's
+     * empty ones do nothing with it.
+     */
+    @Test
+    public void thePageCannotCallCapacitorsBuiltInPlugins() throws InterruptedException {
+        final Bridge bridge = shell.activity().getBridge();
+        final String folder = bridge.getServerBasePath();
+        openPluginPage();
+
+        callPlugins("first");
+        awaitHandled(bridge, "first");
+
+        assertEquals("\"first-end\"", shell.evaluate("Object.keys(window.replies).filter(id => id.startsWith('first-')).join()"));
+        assertEquals(folder, bridge.getServerBasePath());
+        assertEquals("SITE", shell.title());
+        assertFalse(String.valueOf(CookieManager.getInstance().getCookie(DeviceShell.HOME)).contains("probe=1"));
+
+        // The control: on a screen with Capacitor's own plugins back, the same messages are answered
+        // and act. A plugin can only be registered before the screen starts.
+        final ActivityLifecycleCallback restore = (screen, stage) -> {
+            if (stage == Stage.CREATED && screen instanceof MainActivity) {
+                final Bridge created = ((MainActivity) screen).getBridge();
+                created.registerPlugin(com.getcapacitor.plugin.WebView.class);
+                created.registerPlugin(CapacitorCookies.class);
+                created.registerPlugin(CapacitorHttp.class);
+            }
+        };
+        ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(restore);
+        try {
+            shell.launch(DeviceShell.launcher());
+            shell.awaitRetryPage(1);
+        } finally {
+            ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(restore);
+        }
+        assertEquals(CapacitorCookies.class, shell.activity().getBridge().getPlugin("CapacitorCookies").getPluginClass());
+        openPluginPage();
+
+        callPlugins("again");
+        shell.await(
+            "Capacitor's own plugins to answer",
+            () -> "true".equals(shell.evaluate("['again-path', 'again-cookie', 'again-http'].every(id => id in window.replies)"))
+        );
+        shell.await("the cookie", () -> String.valueOf(CookieManager.getInstance().getCookie(DeviceShell.HOME)).contains("probe=1"));
+        CookieManager.getInstance().removeAllCookies(null);
+    }
+
+    @Test
+    public void aFolderSavedEarlierDoesNotReplaceTheBundledPages() throws IOException {
+        final File folder = new File(context.getFilesDir(), "saved-web");
+        assertTrue(folder.isDirectory() || folder.mkdirs());
+        final File page = new File(folder, "offline.html");
+        try (OutputStream out = new FileOutputStream(page)) {
+            out.write(("<!doctype html><title>" + PROBE_TITLE + "</title>").getBytes(StandardCharsets.UTF_8));
+        }
+        page.deleteOnExit();
+        final SharedPreferences saved = context.getSharedPreferences("CapWebViewSettings", Context.MODE_PRIVATE);
+        assertTrue(saved.edit().putString("serverBasePath", folder.getAbsolutePath()).commit());
+
+        // The same build again, which is when Capacitor would read the folder.
+        shell.launch(DeviceShell.launcher());
+        shell.awaitRetryPage(1);
+        assertNull(saved.getString("serverBasePath", null));
+
+        // The control: told to use it, Capacitor serves the error page from this folder.
+        shell.onMain(() -> {
+            shell.activity().getBridge().setServerBasePath(folder.getAbsolutePath());
+            return null;
+        });
+        shell.await("the saved folder's page", () -> PROBE_TITLE.equals(shell.title()));
+    }
+
+    /** A page of the site that notes the outcome of each call it gets an answer for. */
+    private void openPluginPage() {
+        shell.openSitePage("");
+        shell.evaluate("window.replies = {}; window.androidBridge.addEventListener('message', event => { "
+            + "const reply = JSON.parse(event.data); window.replies[reply.callbackId] = reply.success; }); 0");
+        // Capacitor notes where to answer only after it has handed a message over, so the first
+        // answer of a new screen can go elsewhere. This one is for that and is never awaited.
+        send("prime", "NoSuchPlugin", "run", "{}");
+    }
+
+    /** One call to each plugin, then one to a plugin that does not exist, which is always answered. */
+    private void callPlugins(String round) {
+        send(round + "-path", "WebView", "getServerBasePath", "{}");
+        send(round + "-save", "WebView", "persistServerBasePath", "{}");
+        send(round + "-cookie", "CapacitorCookies", "setCookie", "{url: 'https://raptcards.com', key: 'probe', value: '1'}");
+        send(round + "-http", "CapacitorHttp", "get", "{url: 'https://127.0.0.1:9/'}");
+        if (round.equals("first")) {
+            // Moving the folder reloads the page, so the control round leaves it out.
+            send(round + "-move", "WebView", "setServerBasePath", "{path: '/'}");
+        }
+        send(round + "-end", "NoSuchPlugin", "run", "{}");
+    }
+
+    private void send(String id, String plugin, String method, String options) {
+        shell.evaluate("window.androidBridge.postMessage(JSON.stringify({type: 'message', callbackId: '" + id + "', pluginId: '" + plugin
+            + "', methodName: '" + method + "', options: " + options + "})); 0");
+    }
+
+    /** Messages are taken in order, and plugin methods then run one by one on the bridge's thread. */
+    private void awaitHandled(Bridge bridge, String round) throws InterruptedException {
+        shell.await("the last message", () -> "true".equals(shell.evaluate("'" + round + "-end' in window.replies")));
+        final CountDownLatch drained = new CountDownLatch(1);
+        bridge.execute(drained::countDown);
+        assertTrue(drained.await(30, TimeUnit.SECONDS));
     }
 
     private void assertRefusedUnlessAllowed(String url, Consumer<WebSettings> allow) {

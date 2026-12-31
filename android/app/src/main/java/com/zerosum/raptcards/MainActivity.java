@@ -16,6 +16,8 @@ public class MainActivity extends BridgeActivity {
     private static final String CONFIG_ASSET = "capacitor.config.json";
 
     private RetryMemory retryMemory;
+    private OldWebViewScreen oldWebViewScreen;
+    private RaptWebChromeClient chromeClient;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -31,13 +33,18 @@ public class MainActivity extends BridgeActivity {
 
         // Local plugins must be registered before the bridge is created in super.onCreate().
         registerPlugin(RaptShellPlugin.class);
+        registerPlugin(EmptyPlugins.NoWebView.class);
+        registerPlugin(EmptyPlugins.NoCookies.class);
+        registerPlugin(EmptyPlugins.NoHttp.class);
         super.onCreate(savedInstanceState);
         if (bridge == null || bridge.getWebView() == null) {
             return;
         }
         retryMemory = new RetryMemory(bridge.getErrorUrl());
+        final ShellActions actions = new ShellActions(this, bridge.getWebView());
+        oldWebViewScreen = new OldWebViewScreen(this, bridge.getWebView(), actions::openInBrowserOnly);
         final NavigationHandler navigation = new NavigationHandler(
-            new ShellActions(this, bridge.getWebView()),
+            actions,
             retryMemory,
             ModelHosts.with(BuildConfig.MEDIA_HOST),
             bridge.isMinimumWebViewInstalled()
@@ -45,8 +52,11 @@ public class MainActivity extends BridgeActivity {
         // Attached once the bridge exists. WebView callbacks arrive on this same thread, so none
         // can run before these are in place.
         bridge.setWebViewClient(new RaptWebViewClient(bridge, navigation, retryMemory));
-        bridge.getWebView().setWebChromeClient(new RaptWebChromeClient(bridge));
-        if (launchLink != null && config == null) {
+        chromeClient = new RaptWebChromeClient(bridge);
+        bridge.getWebView().setWebChromeClient(chromeClient);
+        // Capacitor has loaded a start path already, except on a WebView below the minimum, where
+        // it shows the error page whatever the path says.
+        if (launchLink != null && (config == null || !bridge.isMinimumWebViewInstalled())) {
             openLink(launchLink);
         }
     }
@@ -60,22 +70,42 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    /** The shell asks for the camera itself, so Capacitor is not given the replies to those prompts. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (chromeClient == null || !chromeClient.onPromptClosed(requestCode)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        }
+    }
+
     /**
      * Kept while the screen is recreated (a font size change, for example), in this process only: a
      * card link or a checkout session is never saved.
      *
-     * @return what "Try again" would open, or {@code null} when the retry page is not showing
+     * @return the order the old WebView screen offers, else what "Try again" would open, else
+     *     {@code null}
      */
     @Override
     @SuppressWarnings("deprecation")
     public Object onRetainCustomNonConfigurationInstance() {
-        return retryMemory == null ? null : retryMemory.retryTarget(bridge.getWebView().getUrl(), RetryMemory.RETRY_LINK);
+        if (retryMemory == null) {
+            return null;
+        }
+        final String offered = oldWebViewScreen.order();
+        return offered != null ? offered : retryMemory.retryTarget(bridge.getWebView().getUrl(), RetryMemory.RETRY_LINK);
     }
 
     private void openLink(String link) {
-        // On a WebView below the minimum, Capacitor keeps the bundled error page up instead.
-        if (bridge != null && bridge.getWebView() != null && bridge.isMinimumWebViewInstalled()) {
+        if (bridge == null || bridge.getWebView() == null) {
+            return;
+        }
+        if (bridge.isMinimumWebViewInstalled()) {
             bridge.getWebView().loadUrl(link);
+        } else {
+            // Capacitor keeps the bundled error page up. The checkout return gets its own screen over
+            // it; any other link takes that screen down.
+            oldWebViewScreen.show(DeepLinkRouter.orderStatus(link));
         }
     }
 
@@ -93,6 +123,11 @@ public class MainActivity extends BridgeActivity {
         return isView ? DeepLinkRouter.resolve(raw) : null;
     }
 
+    /** Where the bundled Capacitor config is read from. A test makes this fail. */
+    InputStream openConfig() throws IOException {
+        return getAssets().open(CONFIG_ASSET);
+    }
+
     /**
      * The bundled Capacitor config with its start path set to the link. Capacitor offers no setter
      * for this on a config read from assets, only this JSON constructor.
@@ -101,7 +136,7 @@ public class MainActivity extends BridgeActivity {
      */
     @SuppressWarnings("deprecation")
     private CapConfig configStartingAt(String link) {
-        try (InputStream in = getAssets().open(CONFIG_ASSET)) {
+        try (InputStream in = openConfig()) {
             final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             final byte[] buffer = new byte[4096];
             int read;
