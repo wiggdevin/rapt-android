@@ -12,7 +12,7 @@
 // Nothing here compares one release with another, or asks Google Play, so codes can reach Play out
 // of order (docs/RELEASE.md). Renaming or replacing .github/workflows/android-release.yml starts its
 // run numbers again at 1, and moving the offset file forgets its history. Before either, raise the
-// offset to at least the last code Play accepted.
+// offset to at least the highest code Play has.
 //
 //   node scripts/version-code.mjs >> "$GITHUB_ENV"
 import { readFileSync } from "node:fs";

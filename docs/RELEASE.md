@@ -4,7 +4,7 @@ Package: `com.zerosum.raptcards`. Minimum Android 6 (API 23), target Android 16 
 
 ## One-time setup
 
-These steps need the Google Play developer account and repository admin rights. Never commit any of the values below: this repository is public.
+These steps need the Google Play developer account and repository admin rights. Never commit a keystore, a password, a service account key or any other private material from these steps: this repository is public.
 
 ### 1. Play Console
 
@@ -12,7 +12,7 @@ These steps need the Google Play developer account and repository admin rights. 
 2. Upload the store listing icon from `resources/play-store-icon-512.png`.
 3. Fill in the Data safety form for the whole experience, not only the wrapper. The app loads the `raptcards.com` storefront, so the declaration must cover everything the site collects through it. Take the list from the live site and its privacy policy, and keep these apart:
    - **Live AR frames.** The page reads the camera to find the card. The shell does not store or send these frames; what the page does with them must be confirmed against the player that ships.
-   - **Photos chosen or taken for a personalized card.** A file input in the page opens Android's file picker, for one file or several and for whatever types the input accepts. An input marked `capture` that accepts `image/*` or `video/*` opens the camera app. A photo taken this way is saved as a JPEG in the app's private `Pictures` folder and handed to the page, which can upload it. The shell does not delete that file; uninstalling the app does. A captured video is stored wherever the camera app puts it. Uploaded files are collected data.
+   - **Photos chosen or taken for a personalized card.** A file input in the page opens Android's file picker, for one file or several and for whatever types the input accepts. An input marked `capture` that accepts `image/*` or `video/*` tries a camera app first. If the person refuses the camera permission, the input gets nothing. If no camera app answers, the file picker opens instead. From Android 11 only the camera apps that came with the phone answer, and the app asks to see photo capture only, so a video input there may well get the file picker. On Android 6, a video input opens the photo camera. A photo taken this way is saved as a JPEG in the app's own `Pictures` folder on external storage and handed to the page, which can upload it. Other apps with the storage permission can read that folder on Android 9 and earlier, some still can on Android 10, and from Android 11 none can. The shell does not delete the file; uninstalling the app does. A captured video is stored wherever the camera app puts it. Uploaded files are collected data.
    - **Order and account data.** Name, email, delivery address, purchase history, and anything else the site asks for.
    - **Native code.** No analytics, no crash reporting, no advertising ID, no location, no microphone.
 4. The first bundle for a new app must be uploaded by hand in the Play Console. Once sections 2 and 3 below are done, build it with this workflow (a manual run with upload off) and upload that one, so that its `versionCode` is part of the same numbering. After that the workflow can upload.
@@ -43,7 +43,7 @@ Custody: the owner's vault holds the copy of record of the keystore file and its
 2. Limit its deployments to the branch `main`, and allow no tags. A run started from any other ref then cannot reach the environment's secrets.
 3. Add a tag ruleset (Settings, Rules) for `v*` so that only the owner can create, move or delete those tags. They record what was released.
 
-Before approving a run, the reviewer checks that it was started by hand from `main`, and that the commit it started from is on `main` and contains `android/version-code-offset.txt` (a commit without it predates the version-code checks). If any of that is not so, reject the run whatever its log says: the commit could have changed the workflow or the scripts that do the checking.
+Before approving a run, the reviewer checks that it was started by hand from `main`, and that the commit it started from is on `main` and contains `android/version-code-offset.txt` (a commit without it predates the version-code checks). If any of that is not so, reject the run whatever its log says: the commit could have changed the workflow or the scripts that do the checking. If more than one run is waiting for approval, approve the oldest first, and never a run older than one that has already uploaded.
 
 Only then add these environment secrets:
 
@@ -83,15 +83,17 @@ Until this file is live, links still open in the browser and the app works when 
 **A release is a manual run on `main`.** A tag starts nothing. Before the signing job can start, a job that has no signing or Play credentials checks that the run was started by hand from `main`, that the commit is in the history of `main`, and that its version-code offset is the highest `main` has had. Those are the checks of the commit the run started from, so what keeps older checks out is the environment's branch limit (section 3). The signing job builds exactly the commit that was checked. Whether what is in `main` was reviewed depends on how `main` is protected and on the reviewer, not on this check.
 
 1. Bump `version` in `package.json` (this becomes `versionName`) through a normal pull request.
-2. Run the **Android Play Store Release** workflow by hand from `main`. Choose the track, and turn **upload** on to send the bundle to Play (off builds and signs only).
+2. Run the **Android Play Store Release** workflow by hand from `main`. Choose the track, and turn **upload** on to send the bundle to Play (off builds and signs only). Keep one release run open at a time: start the next only when the last has finished or been rejected.
 3. Approve the `play-release` environment when GitHub asks.
 4. The workflow runs typecheck, tests, lint and unit tests, builds the signed bundle, checks the release APK (its `versionCode` included) and the bundle's signature, and attaches the `.aab` as an artifact.
 5. With **upload** on, the bundle goes to the chosen track, `internal` and `draft` unless you choose otherwise. The upload needs the Play credentials, and Play can still refuse it; the signed `.aab` stays attached to the run either way. Promote the release in the Play Console after testing.
 6. After a release succeeds, record it: tag the released commit `v` followed by the version in `package.json` (version `1.2.0` is tagged `v1.2.0`).
 
-`versionCode` rises with every new run without a commit: run numbers only go up, and the offset may only be raised. A release is refused if its commit's offset is below one `main` has had, or if the signed build's `versionCode` is not the run number plus the offset.
+**What the version-code checks promise.** For one run of the current workflow: the signed build carries that run's number plus the committed offset, and that offset is not below one `main` has had. No new commit is needed to get a new code. The checks do not put releases in ascending order. A run gets its number when it is started, not when it uploads, and nothing compares its code with the codes already released. That is why there is one run at a time and the oldest is approved first. Play refuses a code that has been used before, which is the last backstop; do not count on it to catch a lower one.
 
-Both checks know only this workflow's numbering, not what Play holds. Do not rename or replace `.github/workflows/android-release.yml` (its run numbers would start again at 1), and do not upload by hand a bundle it did not build. If either happens, raise the offset above the highest code Play has before the next release.
+**Releases come from this one workflow.** GitHub numbers the runs of each workflow separately, starting at 1. A second workflow, a renamed copy of `.github/workflows/android-release.yml`, or a bundle built and uploaded by hand is numbered apart from it, and neither check can see that. Do not add one.
+
+If it has happened anyway, raise the offset before the next release to at least the highest code Play has. Check first that this is possible: the offset file takes at most 999999999, and Play takes at most 2100000000. If Play's highest code is above 999999999, this numbering cannot continue until the limit in `scripts/version-code.mjs` is changed through a reviewed pull request.
 
 Do not use **Re-run jobs** on a release run. A re-run keeps the run number, so it would reuse that run's `versionCode`. The workflow refuses a re-run before it computes a code or signs anything. If a run fails, fix the cause and start a new run from `main`.
 
@@ -110,4 +112,4 @@ Do not use **Re-run jobs** on a release run. A re-run keeps the run number, so i
 
 ## Rollback
 
-Play cannot unpublish a version code. Halt the staged rollout in the Play Console, then release a fix from `main`: revert the bad change in a pull request that also bumps `version` in `package.json`, merge it, and run the workflow from `main` as above. The new run gets a higher `versionCode` than the one it replaces.
+Play cannot unpublish a version code. Halt the staged rollout in the Play Console, then release a fix from `main`: revert the bad change in a pull request that also bumps `version` in `package.json`, merge it, and run the workflow from `main` as above. The new run has a higher run number than every earlier run of this workflow, so while the offset is not lowered its `versionCode` is higher than theirs; it is not compared with what Play holds. A revert must leave the number in `android/version-code-offset.txt` as it is.

@@ -133,10 +133,10 @@ test("an unsigned build is not held to a run number", () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
-// The ordering rests on these lines of the release workflow.
+// The versionCode of a release rests on these lines of the release workflow.
 test("the release workflow builds the checked code and verifies it before anything leaves the runner", () => {
   const workflow = read(".github/workflows/android-release.yml");
-  // Runs never overlap, so a later run number is also a later upload.
+  // Runs do not overlap. That does not order them: a run keeps the number it got when it was started.
   assert.match(workflow, /^concurrency:\n  group: android-release\n  cancel-in-progress: false$/m);
   const release = workflow.split(/^  release:\n/m)[1];
   // The whole step: no `if:` that could skip it, and nothing after the command that could hide a failure.
