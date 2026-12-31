@@ -7,6 +7,8 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebViewClient;
+import java.io.ByteArrayInputStream;
+import java.util.Collections;
 
 /**
  * Routes every navigation through {@link NavigationHandler}. Capacitor's own client treats an
@@ -16,6 +18,13 @@ import com.getcapacitor.BridgeWebViewClient;
  * bridge replaces its listener list after plugins load, which would drop one added by a plugin.
  */
 public class RaptWebViewClient extends BridgeWebViewClient {
+
+    /** Capacitor's routes from a page to app files, content providers and its native HTTP client. */
+    private static final String[] CAPACITOR_ROUTES = {
+        Bridge.CAPACITOR_FILE_START,
+        Bridge.CAPACITOR_CONTENT_START,
+        Bridge.CAPACITOR_HTTP_INTERCEPTOR_START
+    };
 
     private final NavigationHandler navigation;
     private final RetryMemory retryMemory;
@@ -36,6 +45,31 @@ public class RaptWebViewClient extends BridgeWebViewClient {
     @SuppressWarnings("deprecation")
     public boolean shouldOverrideUrlLoading(WebView view, String url) {
         return navigation.handle(url, true);
+    }
+
+    /**
+     * Refuses Capacitor's internal routes. They answer on the site's own origin, so without this a
+     * script on the page could read captured photos and other app files whatever WebSettings says.
+     * The answer is a 403 and not {@code null}, which would send the local path to the site.
+     */
+    @Override
+    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+        final String path = request.getUrl().getPath();
+        if (path != null) {
+            for (String route : CAPACITOR_ROUTES) {
+                if (path.startsWith(route)) {
+                    return new WebResourceResponse(
+                        "text/plain",
+                        "UTF-8",
+                        403,
+                        "Forbidden",
+                        Collections.singletonMap("Cache-Control", "no-store"),
+                        new ByteArrayInputStream(new byte[0])
+                    );
+                }
+            }
+        }
+        return super.shouldInterceptRequest(view, request);
     }
 
     @Override

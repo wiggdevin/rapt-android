@@ -31,8 +31,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # No environment and no credentials here: the signing job starts only after this one passes.
+  check:
+    name: Only reviewed main is released
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # All of main's history, to tell whether the commit is part of it.
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - id: source
+        run: node scripts/release-source.mjs
+
   release:
     name: Signed bundle
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: play-release
@@ -50,6 +70,7 @@ jobs:
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.check.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -64,16 +85,6 @@ jobs:
           cache-disabled: true
 
       - run: npm ci --ignore-scripts
-      - name: A release tag must match package.json
-        if: github.ref_type == 'tag'
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          version="$(node -p "require('./package.json').version")"
-          if [ "v${version}" != "${TAG}" ]; then
-            echo "::error::tag ${TAG} does not match package.json version ${version}"
-            exit 1
-          fi
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

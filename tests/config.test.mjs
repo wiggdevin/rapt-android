@@ -32,6 +32,10 @@ test("release builds cannot be inspected and handle edge-to-edge", () => {
   assert.ok((config.android?.minWebViewVersion ?? 0) >= 83);
 });
 
+test("service workers cannot reach Capacitor's local file routes", () => {
+  assert.equal(config.android?.resolveServiceWorkerRequests, false);
+});
+
 test("page console output and URLs never reach Logcat", () => {
   assert.equal(config.loggingBehavior, "none");
   assert.equal(config.android?.loggingBehavior, "none");

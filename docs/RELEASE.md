@@ -25,7 +25,7 @@ Create the upload keystore on a trusted machine, never in this repository. Run t
 keytool -genkeypair -v -keystore upload.jks -alias rapt-upload -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Send it straight into the environment secret. This never prints the keystore, and works on macOS and Linux (create the `play-release` environment in step 3 first):
+Send it straight into the environment secret. This never prints the keystore, and works on macOS and Linux (finish the settings in step 3 first):
 
 ```
 base64 < upload.jks | tr -d '\n' | gh secret set RAPT_UPLOAD_KEYSTORE_BASE64 --env play-release --repo wiggdevin/rapt-android
@@ -37,7 +37,13 @@ Custody: the keystore file and its passwords live in one place, the company pass
 
 ### 3. GitHub protected environment
 
-Create the environment `play-release` (Settings, Environments) with required reviewers and deployment limited to `main` and `v*` tags. Add these environment secrets:
+**Do this step before storing any credential, the upload key included.** The workflow refuses a commit that is not in `main`, but a tagged commit could carry a changed workflow without that check. Only these settings stop that:
+
+1. Create the environment `play-release` (Settings, Environments) with a required reviewer.
+2. Limit its deployments to the branch `main` and to tags matching `v*`.
+3. Add a tag ruleset (Settings, Rules) for `v*` so that only the owner can create, move or delete those tags.
+
+Only then add these environment secrets:
 
 | Secret | Value |
 |---|---|
@@ -72,8 +78,10 @@ Until this file is live, links still open in the browser and the app works when 
 
 ## Cutting a release
 
+**Only reviewed `main` is released.** Before the signing job can start, a job with no access to secrets checks that the commit is already in the history of `main`, that a tag matches the version in `package.json`, and that a manual run was started from `main`. The signing job builds exactly the commit that was checked.
+
 1. Bump `version` in `package.json` (this becomes `versionName`) through a normal pull request.
-2. Either tag the merge commit `vX.Y.Z` (the tag must match `package.json`), or run the **Android Play Store Release** workflow by hand and choose the track.
+2. Either tag the merge commit `vX.Y.Z` (the tag must match `package.json`), or run the **Android Play Store Release** workflow by hand from `main` and choose the track.
 3. Approve the `play-release` environment when GitHub asks.
 4. The workflow runs typecheck, tests, lint and unit tests, builds the signed bundle, checks the signature and attaches the `.aab` as an artifact.
 5. With upload on, the bundle goes to the chosen track. Tags upload to `internal` as a `draft`. Promote it in the Play Console after testing.

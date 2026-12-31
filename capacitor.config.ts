@@ -26,6 +26,9 @@ const config: CapacitorConfig = {
     // Older WebViews cannot limit the native bridge to one origin. Below this the shell shows the
     // bundled error page and opens the site in the browser.
     minWebViewVersion: 83,
+    // A service worker's requests would reach Capacitor's local file routes without passing
+    // RaptWebViewClient, which refuses them.
+    resolveServiceWorkerRequests: false,
     // targetSdk 36 always draws edge to edge; keep the page clear of the system bars and cut-outs.
     adjustMarginsForEdgeToEdge: "auto",
   },

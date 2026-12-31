@@ -12,12 +12,15 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Looper;
-import android.webkit.ServiceWorkerClient;
-import android.webkit.ServiceWorkerController;
-import android.webkit.ServiceWorkerWebSettings;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Collections;
 import java.util.Map;
 import org.junit.Before;
@@ -28,33 +31,13 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
-import org.robolectric.annotation.Implementation;
-import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowLog;
 import org.robolectric.shadows.ShadowWebView;
 
 /** The Android half of the shell, run against Robolectric: real Intents, simulated WebView. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 35, shadows = AndroidWiringTest.NoServiceWorkers.class)
+@Config(sdk = 35)
 public class AndroidWiringTest {
-
-    /** Robolectric has no service worker support, and Capacitor asks for it when it starts. */
-    @Implements(ServiceWorkerController.class)
-    public static class NoServiceWorkers {
-
-        @Implementation
-        protected static ServiceWorkerController getInstance() {
-            return new ServiceWorkerController() {
-                @Override
-                public ServiceWorkerWebSettings getServiceWorkerWebSettings() {
-                    return null;
-                }
-
-                @Override
-                public void setServiceWorkerClient(ServiceWorkerClient client) {}
-            };
-        }
-    }
 
     private static final String CARD = "https://raptcards.com/c/SAMPLE_1";
 
@@ -172,11 +155,97 @@ public class AndroidWiringTest {
         client.onReceivedHttpError(webView, request(CARD, true), new WebResourceResponse("text/plain", "utf-8", null));
         final String errorPage = activity.getBridge().getErrorUrl();
         assertEquals(errorPage, shadowOf(webView).getLastLoadedUrl());
-        client.onPageStarted(webView, errorPage, null);
+        assertTryAgainOpensTheCard(activity);
+    }
 
-        assertTrue(client.shouldOverrideUrlLoading(webView, request(RetryMemory.RETRY_LINK, true)));
+    // Each of the next three leaves one callback as the only way the card could be remembered.
+
+    @Test
+    public void aPageStartAloneIsRemembered() {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebView webView = activity.getBridge().getWebView();
+        webView.getWebViewClient().onPageStarted(webView, CARD, null);
+        webView.loadUrl(activity.getBridge().getErrorUrl());
+        assertTryAgainOpensTheCard(activity);
+    }
+
+    @Test
+    public void aConnectionFailureBeforeAnyPageStartIsRemembered() {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebView webView = activity.getBridge().getWebView();
+        webView.getWebViewClient().onReceivedError(webView, request(CARD, true), null);
+        assertTryAgainOpensTheCard(activity);
+    }
+
+    @Test
+    public void anHttpErrorBeforeAnyPageStartIsRemembered() {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebView webView = activity.getBridge().getWebView();
+        webView.getWebViewClient().onReceivedHttpError(webView, request(CARD, true), new WebResourceResponse("text/plain", "utf-8", null));
+        assertTryAgainOpensTheCard(activity);
+    }
+
+    private static MainActivity launchedFromTheHomeScreen() {
+        return Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().get();
+    }
+
+    private static void assertTryAgainOpensTheCard(MainActivity activity) {
+        final WebView webView = activity.getBridge().getWebView();
+        final String errorPage = activity.getBridge().getErrorUrl();
+        assertEquals("the error page must be showing", errorPage, shadowOf(webView).getLastLoadedUrl());
+        webView.getWebViewClient().onPageStarted(webView, errorPage, null);
+
+        assertTrue(webView.getWebViewClient().shouldOverrideUrlLoading(webView, request(RetryMemory.RETRY_LINK, true)));
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(CARD, shadowOf(webView).getLastLoadedUrl());
+    }
+
+    @Test
+    public void thePageCannotReadAppFilesThroughCapacitorsRoutes() throws IOException {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final String secret = "private bytes";
+        final File file = new File(activity.getCacheDir(), "probe.txt");
+        Files.write(file.toPath(), secret.getBytes(StandardCharsets.UTF_8));
+        shadowOf(activity.getContentResolver()).registerInputStreamSupplier(
+            Uri.parse("content://probe/secret"),
+            () -> new ByteArrayInputStream(secret.getBytes(StandardCharsets.UTF_8))
+        );
+        final String fileUrl = SiteUrl.ORIGIN + "/_capacitor_file_" + file.getAbsolutePath();
+        final String contentUrl = SiteUrl.ORIGIN + "/_capacitor_content_/probe/secret";
+
+        // Capacitor itself would hand both over, so the refusals below are the shell's own.
+        for (String url : new String[] { fileUrl, contentUrl }) {
+            assertEquals(url, secret, body(activity.getBridge().getLocalServer().shouldInterceptRequest(request(url, false))));
+        }
+
+        final WebView webView = activity.getBridge().getWebView();
+        final String httpUrl = SiteUrl.ORIGIN + "/_capacitor_http_interceptor_?u=https%3A%2F%2Fexample.com%2F";
+        for (String url : new String[] { fileUrl, contentUrl, httpUrl }) {
+            for (boolean mainFrame : new boolean[] { false, true }) {
+                final WebResourceResponse response = webView.getWebViewClient().shouldInterceptRequest(webView, request(url, mainFrame));
+                assertNotNull(url, response);
+                assertEquals(url, 403, response.getStatusCode());
+                assertEquals(url, "", body(response));
+            }
+        }
+    }
+
+    @Test
+    public void theBundledErrorPageStillLoads() throws IOException {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebView webView = activity.getBridge().getWebView();
+        final WebResourceResponse response = webView
+            .getWebViewClient()
+            .shouldInterceptRequest(webView, request(activity.getBridge().getErrorUrl(), true));
+        assertNotNull(response);
+        assertEquals(200, response.getStatusCode());
+        assertTrue(body(response).contains("Try again"));
+    }
+
+    private static String body(WebResourceResponse response) throws IOException {
+        try (InputStream in = response.getData()) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     @Test

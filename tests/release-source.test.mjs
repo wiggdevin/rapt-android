@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { read, root } from "./helpers.mjs";
+
+// A throwaway remote and a clone of it. Nothing here touches this repository.
+let dir = "";
+let clone = "";
+let merged = "";
+let unmerged = "";
+
+const env = { PATH: process.env.PATH, HOME: tmpdir(), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+
+/** @param {string[]} args */
+const git = (...args) =>
+  execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: clone, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+/** @param {string} version */
+function commitVersion(version) {
+  writeFileSync(join(clone, "package.json"), JSON.stringify({ version }));
+  git("add", "package.json");
+  git("commit", "-q", "-m", version);
+  return git("rev-parse", "HEAD");
+}
+
+before(() => {
+  dir = mkdtempSync(join(tmpdir(), "release-source-"));
+  clone = join(dir, "clone");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", join(dir, "origin.git")], { env });
+  execFileSync("git", ["init", "-q", "-b", "main", clone], { env });
+  git("remote", "add", "origin", join(dir, "origin.git"));
+  merged = commitVersion("1.2.3");
+  commitVersion("1.2.4");
+  git("push", "-q", "origin", "main");
+  git("checkout", "-q", "-b", "feature");
+  unmerged = commitVersion("1.3.0");
+});
+
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+/**
+ * @param {string} event
+ * @param {string} ref
+ * @param {string} sha
+ * @param {string} [cwd]
+ */
+function run(event, ref, sha, cwd = clone) {
+  const output = join(dir, "output");
+  writeFileSync(output, "");
+  const result = spawnSync(process.execPath, [`${root}scripts/release-source.mjs`], {
+    cwd,
+    encoding: "utf8",
+    env: { ...env, GITHUB_EVENT_NAME: event, GITHUB_REF: ref, GITHUB_SHA: sha, GITHUB_OUTPUT: output },
+  });
+  return { status: result.status, stderr: result.stderr, output: readFileSync(output, "utf8") };
+}
+
+/**
+ * @param {ReturnType<typeof run>} result
+ * @param {RegExp} reason
+ */
+function assertRefused(result, reason) {
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, reason);
+  assert.equal(result.output, "", "a refused run must not name a commit to sign");
+}
+
+test("a merged commit with a matching tag is released, and only that commit", () => {
+  assert.deepEqual(run("push", "refs/tags/v1.2.3", merged), { status: 0, stderr: "", output: `commit=${merged}\n` });
+});
+
+test("an annotated tag resolves to the commit it names", () => {
+  git("tag", "-a", "v1.2.3", "-m", "release", merged);
+  const tagObject = git("rev-parse", "v1.2.3");
+  assert.notEqual(tagObject, merged);
+  assert.equal(run("push", "refs/tags/v1.2.3", tagObject).output, `commit=${merged}\n`);
+});
+
+test("a manual run on main is released", () => {
+  assert.equal(run("workflow_dispatch", "refs/heads/main", merged).status, 0);
+});
+
+test("an unmerged commit is refused even when its tag matches its version", () => {
+  assertRefused(run("push", "refs/tags/v1.3.0", unmerged), /not in the history of main/);
+});
+
+test("an unmerged commit is refused on a run that claims to be main", () => {
+  assertRefused(run("workflow_dispatch", "refs/heads/main", unmerged), /not in the history of main/);
+});
+
+test("a manual run from any other ref is refused, merged or not", () => {
+  for (const ref of ["refs/heads/feature", "refs/heads/not/main", "refs/tags/main", "refs/tags/v1.2.3", ""]) {
+    for (const sha of [merged, unmerged]) assertRefused(run("workflow_dispatch", ref, sha), /manual run on main/);
+  }
+});
+
+test("other events are refused", () => {
+  assertRefused(run("push", "refs/heads/main", merged), /manual run on main/);
+  assertRefused(run("pull_request", "refs/tags/v1.2.3", merged), /manual run on main/);
+});
+
+test("a tag that does not match the version is refused", () => {
+  for (const tag of ["v1.2.4", "1.2.3", "v1.2.3-rc"]) {
+    assertRefused(run("push", `refs/tags/${tag}`, merged), /does not match package\.json version 1\.2\.3/);
+  }
+});
+
+test("a clone that cannot prove the history is refused", () => {
+  const shallow = join(dir, "shallow");
+  execFileSync("git", ["clone", "-q", "--depth", "1", "-b", "main", `file://${join(dir, "origin.git")}`, shallow], { env });
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: shallow, env, encoding: "utf8" }).trim();
+  assertRefused(run("workflow_dispatch", "refs/heads/main", head, shallow), /shallow/);
+
+  const noMain = join(dir, "no-main");
+  execFileSync("git", ["clone", "-q", clone, noMain], { env });
+  execFileSync("git", ["update-ref", "-d", "refs/remotes/origin/main"], { cwd: noMain, env });
+  assertRefused(run("workflow_dispatch", "refs/heads/main", merged, noMain), /origin\/main/);
+});
+
+test("signing waits for the check, builds the checked commit, and the check sees no secret", () => {
+  const jobs = Object.fromEntries(
+    read(".github/workflows/android-release.yml")
+      .split(/^jobs:\n/m)[1]
+      .split(/^(?=  [\w-]+:\n)/m)
+      .filter((block) => /^  [\w-]+:\n/.test(block))
+      .map((block) => [block.trim().split(":")[0], block]),
+  );
+  assert.deepEqual(Object.keys(jobs), ["check", "release"]);
+
+  assert.match(jobs.check, /run: node scripts\/release-source\.mjs$/m);
+  assert.match(jobs.check, /^          fetch-depth: 0$/m);
+  assert.match(jobs.check, /^      commit: \$\{\{ steps\.source\.outputs\.commit \}\}$/m);
+  assert.doesNotMatch(jobs.check, /environment:|secrets\.|continue-on-error|^\s+if:/m);
+
+  assert.match(jobs.release, /^    needs: check$/m);
+  // A job-level condition could let signing start after a failed check.
+  assert.doesNotMatch(jobs.release, /^    if:/m);
+  const checkouts = [...jobs.release.matchAll(/uses: actions\/checkout@.*\n        with:\n((?:          .*\n)+)/g)].map((m) => m[1]);
+  assert.equal(checkouts.length, 1);
+  assert.match(checkouts[0], /^          ref: \$\{\{ needs\.check\.outputs\.commit \}\}$/m);
+});
