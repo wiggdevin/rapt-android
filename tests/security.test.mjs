@@ -33,11 +33,20 @@ test("every workflow pins actions to a commit and keeps the token read-only", ()
 
 test("CI runs the full gate and never touches secrets", () => {
   const ci = read(".github/workflows/ci.yml");
-  for (const step of ["npm run typecheck", "npm test", "npm run build", "testDebugUnitTest", "lintDebug", "assembleDebug", "assembleRelease", "bundleRelease", "scripts/verify-apk.mjs --release"]) {
+  for (const step of ["npm run typecheck", "npm test", "npm run build", "testDebugUnitTest", ":app:connectedDebugAndroidTest", "lintDebug", "assembleDebug", "assembleRelease", "bundleRelease", "scripts/verify-apk.mjs --release"]) {
     assert.ok(ci.includes(step), `ci.yml lacks ${step}`);
   }
   assert.doesNotMatch(ci, /secrets\./);
   assert.doesNotMatch(ci, /^\s*environment:/m);
+});
+
+test("CI checks that every instrumented test class ran", () => {
+  const ci = read(".github/workflows/ci.yml");
+  const commands = ci.match(/^ +node scripts\/check-instrumented\.mjs (?:.*\\\n)*.*$/gm) ?? [];
+  const named = commands.flatMap((command) => command.split(/[\s\\]+/).filter((word) => /^\w+Test$/.test(word)));
+  const classes = tracked.filter((f) => /^android\/app\/src\/androidTest\/.*Test\.java$/.test(f)).map((f) => f.replace(/^.*\/|\.java$/g, ""));
+  assert.ok(classes.length > 0, "no instrumented test classes found");
+  assert.deepEqual([...new Set(named)].sort(), classes.sort());
 });
 
 test("the release workflow signs only inside the protected environment", () => {
