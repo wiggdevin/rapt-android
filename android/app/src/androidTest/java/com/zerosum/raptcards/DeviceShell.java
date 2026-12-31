@@ -46,9 +46,10 @@ import org.junit.rules.ExternalResource;
  * Drives the installed app on a device or emulator.
  *
  * <p>The WebView's traffic goes to a closed port, so WebView traffic never reaches the site in this
- * job: every page from the network fails the same way, while the bundled retry page still loads.
- * Only the WebView is cut off, not the rest of the emulator. The app's own WebViewClient keeps
- * doing the work: the recorder around it only notes what it was asked.
+ * job: every page from the network fails the same way, while the bundled retry page still loads. A
+ * test may move the proxy to its own server on the device. Only the WebView is cut off, not the rest
+ * of the emulator. The app's own WebViewClient keeps doing the work: the recorder around it notes
+ * what it was asked, and where a test serves a page or file, stands in for the network.
  */
 final class DeviceShell extends ExternalResource {
 

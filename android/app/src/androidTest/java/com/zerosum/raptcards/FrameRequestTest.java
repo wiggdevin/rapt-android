@@ -32,9 +32,10 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 /**
- * Pages inside frames, on a real WebView. For https it never asks the app to navigate, so the app
- * can act only on the request, and has only the request's headers to tell a page from a file a page
- * uses. What the WebView reported with each request is written to Logcat under {@code RaptRequests}.
+ * Pages inside frames, on a real WebView. It does not ask the app to navigate a frame to an https
+ * page, so the app can act only on the request, and has only the request's headers to tell a page
+ * from a file a page uses. What the WebView reported with each request is written to Logcat under
+ * {@code RaptRequests}.
  */
 @RunWith(AndroidJUnit4.class)
 @SdkSuppress(minSdkVersion = 26)
@@ -45,6 +46,8 @@ public class FrameRequestTest {
     private static final String OTHER = "https://other.example/";
     private static final String TOP = HOME + "frames";
     private static final String OWN = HOME + "own-frame";
+    /** A page of the site, in a frame, that sends its frame to another host. */
+    private static final String LEAVING = HOME + "leaving-frame";
 
     /** A one pixel GIF and the start of a binary glTF file. */
     private static final byte[] PIXEL = Base64.decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", Base64.DEFAULT);
@@ -67,15 +70,18 @@ public class FrameRequestTest {
             "https://shop.raptcards.com/iframe",
             OTHER + "posted",
             OTHER + "navigated",
-            OTHER + "nested"
+            OTHER + "nested",
+            OTHER + "left-for"
         );
         foreign.forEach(this::servePageThatReports);
         shell.recorder().serve(OWN, "<iframe src='" + OTHER + "nested'></iframe>" + files("own"));
+        shell.recorder().serve(LEAVING, "<script>location.href = '" + OTHER + "left-for';</script>");
         shell.recorder().serve(
             TOP,
             listener()
                 + files("top")
                 + "<iframe id='own' src='" + OWN + "'></iframe>"
+                + "<iframe src='" + LEAVING + "'></iframe>"
                 + "<iframe src='" + OTHER + "iframe'></iframe>"
                 + "<iframe src='https://shop.raptcards.com/iframe'></iframe>"
                 + "<iframe name='target'></iframe>"
@@ -101,9 +107,10 @@ public class FrameRequestTest {
             assertEquals(new HashSet<>(foreign), shell.recorder().refused.keySet());
             assertTrue(shell.recorder().frameAnswers.isEmpty());
 
-            // The signal the app relies on: every page load has the header, and nothing else does.
+            // The signal the app relies on: every page in a frame has the header, and none of these files.
             final Set<String> pages = new HashSet<>(foreign);
             pages.add(OWN);
+            pages.add(LEAVING);
             final Set<String> loadedAsPages = new HashSet<>();
             for (WebResourceRequest request : shell.recorder().requests) {
                 if (request.isForMainFrame()) {

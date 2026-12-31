@@ -32,7 +32,7 @@ final class LocalSite implements Closeable {
 
     private static final String TAG = "RaptRequests";
 
-    /** Every address asked of this server: what is not here never left the app. */
+    /** Every address this server was asked for, over a connection the WebView accepted. */
     final List<String> asked = new CopyOnWriteArrayList<>();
 
     private final Map<String, String> pages = new ConcurrentHashMap<>();
