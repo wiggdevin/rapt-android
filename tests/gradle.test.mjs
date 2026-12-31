@@ -39,6 +39,22 @@ test("the media host for 3D models is one exact name from the build environment"
   assert.match(appGradle, /System\.getenv\('RAPT_MEDIA_HOST'\) \?: ''/);
   assert.match(appGradle, /throw new GradleException\('RAPT_MEDIA_HOST/);
   assert.match(read(".github/workflows/android-release.yml"), /RAPT_MEDIA_HOST: \$\{\{ vars\.RAPT_MEDIA_HOST \}\}/);
+  // The configured value, and nothing else, is what the app is built with.
+  assert.ok(appGradle.includes('buildConfigField "String", "MEDIA_HOST", "\\"${raptMediaHost}\\""'), "MEDIA_HOST is not the configured host");
+});
+
+test("the build refuses the same media hosts as the app", () => {
+  const build = appGradle.match(/raptMediaHost ==~ \/(.+?)\/\)/)?.[1];
+  const app = read("android/app/src/main/java/com/zerosum/raptcards/ModelHosts.java").match(/Pattern\.compile\("\^(.+?)\$"\)/)?.[1];
+  assert.ok(build && app, "could not find both host patterns");
+  assert.equal(app.replaceAll("\\\\", "\\"), build);
+
+  // Groovy's ==~ matches the whole value.
+  const accepts = (/** @type {string} */ host) => new RegExp(`^(?:${build})$`).test(host);
+  for (const host of ["media.example.com", "a-b.c1.example.io"]) assert.ok(accepts(host), host);
+  for (const host of ["Media.example.com", "media.example.COM", "*.example.com", ".example.com", "example.com.", "https://media.example.com", "media.example.com/", "media.example.com:443", "a.example.com,b.example.com", "user@media.example.com", "localhost", "192.0.2.1", "-a.example.com", "a-.example.com", " "]) {
+    assert.ok(!accepts(host), host);
+  }
 });
 
 test("the Gradle wrapper downloads only from services.gradle.org with validation on", () => {

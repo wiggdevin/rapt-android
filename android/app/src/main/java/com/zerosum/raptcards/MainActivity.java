@@ -32,6 +32,9 @@ public class MainActivity extends BridgeActivity {
 
         // Local plugins must be registered before the bridge is created in super.onCreate().
         registerPlugin(RaptShellPlugin.class);
+        registerPlugin(EmptyPlugins.NoWebView.class);
+        registerPlugin(EmptyPlugins.NoCookies.class);
+        registerPlugin(EmptyPlugins.NoHttp.class);
         super.onCreate(savedInstanceState);
         if (bridge == null || bridge.getWebView() == null) {
             return;
@@ -109,6 +112,11 @@ public class MainActivity extends BridgeActivity {
         return isView ? DeepLinkRouter.resolve(raw) : null;
     }
 
+    /** Where the bundled Capacitor config is read from. A test makes this fail. */
+    InputStream openConfig() throws IOException {
+        return getAssets().open(CONFIG_ASSET);
+    }
+
     /**
      * The bundled Capacitor config with its start path set to the link. Capacitor offers no setter
      * for this on a config read from assets, only this JSON constructor.
@@ -117,7 +125,7 @@ public class MainActivity extends BridgeActivity {
      */
     @SuppressWarnings("deprecation")
     private CapConfig configStartingAt(String link) {
-        try (InputStream in = getAssets().open(CONFIG_ASSET)) {
+        try (InputStream in = openConfig()) {
             final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             final byte[] buffer = new byte[4096];
             int read;

@@ -21,6 +21,19 @@ public class ModelHostsTest {
         assertEquals(new HashSet<>(Arrays.asList("raptcards.com", "media.example.com")), ModelHosts.with("media.example.com"));
     }
 
+    /** A host name of exactly this length, made of labels that are each allowed. */
+    private static String hostOfLength(int length) {
+        final String labels = ("a".repeat(63) + ".").repeat(3);
+        return labels + "a".repeat(length - labels.length() - ".com".length()) + ".com";
+    }
+
+    @Test
+    public void theLengthLimitIsExact() {
+        assertEquals(253, hostOfLength(253).length());
+        assertEquals(2, ModelHosts.with(hostOfLength(253)).size());
+        assertThrows(IllegalArgumentException.class, () -> ModelHosts.with(hostOfLength(254)));
+    }
+
     @Test
     public void refusesAnythingElse() {
         for (String host : new String[] {

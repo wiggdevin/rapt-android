@@ -46,7 +46,8 @@ test("the release workflow signs only inside the protected environment", () => {
   assert.doesNotMatch(release, /^\s*pull_request:/m);
   assert.match(release, /workflow_dispatch:/);
   assert.match(release, /default: draft/);
-  assert.match(release, /rm -f "\$\{RUNNER_TEMP\}\/upload\.jks"/);
+  // The keystore goes even when the build or the signature check fails.
+  assert.match(release, /- name: Remove the keystore\n\s+if: always\(\)\n\s+run: rm -f "\$\{RUNNER_TEMP\}\/upload\.jks"\n/);
   assert.match(release, /jarsigner -verify/);
   assert.match(release, /scripts\/verify-apk\.mjs --release/);
   // A re-run would reuse the run number, and so the versionCode.
@@ -77,5 +78,22 @@ test("Capacitor's two always-on JavaScript interfaces are removed, under the nam
     const names = [...read(`${dir}/${source}.java`).matchAll(/addJavascriptInterface\(this, "([^"]+)"\)/g)].map((m) => m[1]);
     assert.equal(names.length, 1, `${source} changed how it registers`);
     assert.ok(plugin.includes(`"${names[0]}"`), `${names[0]} is not removed`);
+  }
+});
+
+// A Capacitor upgrade that adds a built-in plugin would hand the page something new to call.
+test("every plugin Capacitor adds by itself has an empty stand-in of the same name", () => {
+  const bridge = read("node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java");
+  const registration = bridge.match(/private void registerAllPlugins\(\) \{\n([\s\S]*?)\n    \}\n/)?.[1];
+  assert.ok(registration, "Capacitor changed how it registers plugins");
+  const builtIn = [...registration.matchAll(/registerPlugin\(com\.getcapacitor\.plugin\.(\w+)\.class\)/g)].map((m) => m[1]).sort();
+  assert.deepEqual(builtIn, ["CapacitorCookies", "CapacitorHttp", "WebView"]);
+
+  const stands = read("android/app/src/main/java/com/zerosum/raptcards/EmptyPlugins.java");
+  const main = read("android/app/src/main/java/com/zerosum/raptcards/MainActivity.java");
+  for (const name of builtIn) {
+    const stand = stands.match(new RegExp(`@CapacitorPlugin\\(name = "${name}"\\)\\s+public static class (\\w+) extends Plugin \\{\\}`))?.[1];
+    assert.ok(stand, `${name} has no empty stand-in`);
+    assert.ok(main.includes(`registerPlugin(EmptyPlugins.${stand}.class);`), `${stand} is not registered`);
   }
 });

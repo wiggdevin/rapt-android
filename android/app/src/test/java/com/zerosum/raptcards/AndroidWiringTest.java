@@ -1,5 +1,6 @@
 package com.zerosum.raptcards;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -8,24 +9,39 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Looper;
 import android.view.View;
 import android.webkit.LostConnection;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
+import com.getcapacitor.Bridge;
+import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginHandle;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PluginMethodHandle;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -34,6 +50,8 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.fakes.RoboWebSettings;
+import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowLog;
 import org.robolectric.shadows.ShadowWebView;
 
@@ -470,6 +488,191 @@ public class AndroidWiringTest {
 
         assertTrue(client.shouldOverrideUrlLoading(webView, request("https://example.com/", true)));
         assertOnlyValidatedParts(shadowOf(activity).getNextStartedActivity(), "https://example.com/", null);
+    }
+
+    @Test
+    public void capacitorsBuiltInPluginsAreReplacedByEmptyOnes() {
+        final Bridge bridge = launchedFromTheHomeScreen().getBridge();
+        final Set<String> inherited = new TreeSet<>();
+        for (Method method : Plugin.class.getMethods()) {
+            if (method.isAnnotationPresent(PluginMethod.class)) {
+                inherited.add(method.getName());
+            }
+        }
+
+        assertEmpty(bridge.getPlugin("WebView"), EmptyPlugins.NoWebView.class, inherited);
+        assertEmpty(bridge.getPlugin("CapacitorCookies"), EmptyPlugins.NoCookies.class, inherited);
+        assertEmpty(bridge.getPlugin("CapacitorHttp"), EmptyPlugins.NoHttp.class, inherited);
+    }
+
+    private static void assertEmpty(PluginHandle handle, Class<? extends Plugin> stand, Set<String> inherited) {
+        assertNotNull(stand.getSimpleName(), handle);
+        assertEquals(stand, handle.getPluginClass());
+        final Set<String> offered = new TreeSet<>();
+        for (PluginMethodHandle method : handle.getMethods()) {
+            offered.add(method.getName());
+        }
+        assertEquals(stand.getSimpleName(), inherited, offered);
+    }
+
+    @Test
+    public void aSavedWebFolderIsForgottenBeforeCapacitorReadsIt() {
+        // The first start records this build. Only a later start of the same build reads the folder.
+        Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().pause().stop().destroy();
+        final Context context = RuntimeEnvironment.getApplication();
+        final SharedPreferences saved = context.getSharedPreferences("CapWebViewSettings", Context.MODE_PRIVATE);
+        final String folder = context.getFilesDir().getAbsolutePath();
+        assertTrue(saved.edit().putString("serverBasePath", folder).commit());
+
+        // The control: Capacitor on its own takes the folder.
+        final BridgeActivity plain = Robolectric.buildActivity(BridgeActivity.class, new Intent(Intent.ACTION_MAIN)).setup().get();
+        assertEquals(folder, plain.getBridge().getServerBasePath());
+
+        final MainActivity activity = launchedFromTheHomeScreen();
+        assertEquals("public", activity.getBridge().getServerBasePath());
+        assertNull(saved.getString("serverBasePath", null));
+    }
+
+    @Test
+    public void lockDownTurnsLocationOff() {
+        final WebView webView = launchedFromTheHomeScreen().getBridge().getWebView();
+        webView.getSettings().setGeolocationEnabled(true);
+
+        RaptShellPlugin.lockDown(webView);
+
+        assertFalse(((RoboWebSettings) webView.getSettings()).getGeolocationEnabled());
+    }
+
+    private static final String VIDEO = PermissionRequest.RESOURCE_VIDEO_CAPTURE;
+    private static final String AUDIO = PermissionRequest.RESOURCE_AUDIO_CAPTURE;
+
+    /** What a page asks the WebChromeClient for, and what it was told. */
+    private static final class Asked extends PermissionRequest {
+
+        private final String origin;
+        private final String[] resources;
+        String[] granted;
+        boolean denied;
+
+        Asked(String origin, String... resources) {
+            this.origin = origin;
+            this.resources = resources;
+        }
+
+        @Override
+        public Uri getOrigin() {
+            return Uri.parse(origin);
+        }
+
+        @Override
+        public String[] getResources() {
+            return resources;
+        }
+
+        @Override
+        public void grant(String[] asked) {
+            granted = asked;
+        }
+
+        @Override
+        public void deny() {
+            denied = true;
+        }
+    }
+
+    private static Asked ask(WebChromeClient client, String origin, String... resources) {
+        final Asked request = new Asked(origin, resources);
+        client.onPermissionRequest(request);
+        shadowOf(Looper.getMainLooper()).idle();
+        return request;
+    }
+
+    @Test
+    public void onlyTheSiteGetsTheCameraAndNothingElseIsGranted() {
+        // The app holds every permission, so each refusal below is the shell's own.
+        shadowOf(RuntimeEnvironment.getApplication())
+            .grantPermissions(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.MODIFY_AUDIO_SETTINGS);
+        final WebChromeClient client = launchedFromTheHomeScreen().getBridge().getWebView().getWebChromeClient();
+
+        // Android hands the origin over with a trailing slash.
+        final Asked camera = ask(client, "https://raptcards.com/", VIDEO);
+        assertArrayEquals(new String[] { VIDEO }, camera.granted);
+        assertFalse(camera.denied);
+
+        for (Asked refused : new Asked[] {
+            ask(client, "https://example.com/", VIDEO),
+            ask(client, "https://shop.raptcards.com/", VIDEO),
+            ask(client, "https://raptcards.com/", AUDIO),
+            ask(client, "https://raptcards.com/", VIDEO, AUDIO),
+        }) {
+            assertTrue(refused.origin, refused.denied);
+            assertNull(refused.origin, refused.granted);
+        }
+    }
+
+    @Test
+    public void theCameraWaitsForTheAnswerGivenToAndroid() {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebChromeClient client = activity.getBridge().getWebView().getWebChromeClient();
+        for (int answer : new int[] { PackageManager.PERMISSION_DENIED, PackageManager.PERMISSION_GRANTED }) {
+            final Asked camera = ask(client, "https://raptcards.com/", VIDEO);
+            assertNull(camera.granted);
+            assertFalse(camera.denied);
+
+            final ShadowActivity.PermissionsRequest prompt = shadowOf(activity).getLastRequestedPermission();
+            assertArrayEquals(new String[] { Manifest.permission.CAMERA }, prompt.requestedPermissions);
+            activity.onRequestPermissionsResult(prompt.requestCode, prompt.requestedPermissions, new int[] { answer });
+            shadowOf(Looper.getMainLooper()).idle();
+
+            assertEquals(answer == PackageManager.PERMISSION_DENIED, camera.denied);
+            assertEquals(answer == PackageManager.PERMISSION_GRANTED, camera.granted != null);
+        }
+    }
+
+    @Test
+    public void locationIsRefusedEvenWhenTheAppHoldsThePermission() {
+        shadowOf(RuntimeEnvironment.getApplication())
+            .grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION);
+        final WebChromeClient client = launchedFromTheHomeScreen().getBridge().getWebView().getWebChromeClient();
+        final StringBuilder answers = new StringBuilder();
+
+        client.onGeolocationPermissionsShowPrompt(
+            "https://raptcards.com",
+            (origin, allow, retain) -> answers.append(origin).append(' ').append(allow).append(' ').append(retain)
+        );
+
+        assertEquals("https://raptcards.com false false", answers.toString());
+    }
+
+    @Test
+    public void aRebuiltScreenStartsOnThePageThatWasFailing() {
+        final ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup();
+        final MainActivity first = controller.get();
+        final WebView webView = first.getBridge().getWebView();
+        webView.getWebViewClient().onPageStarted(webView, CARD, null);
+        webView.loadUrl(first.getBridge().getErrorUrl());
+
+        controller.recreate();
+
+        assertNotSame(first, controller.get());
+        assertEquals(CARD, shadowOf(controller.get().getBridge().getWebView()).getLastLoadedUrl());
+    }
+
+    /** A screen whose bundled config cannot be read a second time. */
+    public static class UnreadableConfigActivity extends MainActivity {
+
+        @Override
+        InputStream openConfig() throws IOException {
+            throw new IOException("unreadable");
+        }
+    }
+
+    @Test
+    public void aLinkStillOpensWhenTheBundledConfigCannotBeRead() {
+        final MainActivity activity = Robolectric.buildActivity(UnreadableConfigActivity.class, cardIntent(CARD)).setup().get();
+
+        assertEquals(CARD, shadowOf(activity.getBridge().getWebView()).getLastLoadedUrl());
+        assertNull("the raw link must be gone from the intent", activity.getIntent().getData());
     }
 
     @Test
