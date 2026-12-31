@@ -8,9 +8,8 @@ import { read, root } from "./helpers.mjs";
 import { EXPECTED } from "../scripts/verify-apk.mjs";
 import { OFFSET_FILE, parseOffset, PLAY_MAX_VERSION_CODE, versionCodeProblems } from "../scripts/version-code.mjs";
 
-const offset = parseOffset(read(OFFSET_FILE));
-
 test("the offset file holds one whole number of at most nine digits", () => {
+  assert.doesNotThrow(() => parseOffset(read(OFFSET_FILE)), "the committed file");
   assert.equal(parseOffset("0"), 0);
   assert.equal(parseOffset("0\n"), 0);
   assert.equal(parseOffset("999999999\n"), 999_999_999);
@@ -94,6 +93,11 @@ before(() => {
   writeFileSync(join(tools, "aapt2"), `#!/bin/sh\nexec cat "$ANDROID_HOME/$2.txt"\n`);
   chmodSync(join(tools, "aapt2"), 0o755);
   writeFileSync(join(sdk, "app.apk"), "");
+  // The check runs from a copy with an offset that is not 0, so that ignoring the file would show.
+  mkdirSync(join(sdk, "repo", "scripts"), { recursive: true });
+  mkdirSync(join(sdk, "repo", "android"));
+  for (const script of ["verify-apk.mjs", "version-code.mjs"]) copyFileSync(`${root}scripts/${script}`, join(sdk, "repo", "scripts", script));
+  writeFileSync(join(sdk, "repo", OFFSET_FILE), "100\n");
 });
 
 after(() => rmSync(sdk, { recursive: true, force: true }));
@@ -105,7 +109,7 @@ after(() => rmSync(sdk, { recursive: true, force: true }));
  */
 function verify(versionCode, releaseEnv, flags = ["--release"]) {
   writeApk(versionCode);
-  return spawnSync(process.execPath, [`${root}scripts/verify-apk.mjs`, ...flags, join(sdk, "app.apk")], {
+  return spawnSync(process.execPath, [join(sdk, "repo", "scripts", "verify-apk.mjs"), ...flags, join(sdk, "app.apk")], {
     encoding: "utf8",
     env: { PATH: process.env.PATH, ANDROID_HOME: sdk, ...releaseEnv },
   });
@@ -113,17 +117,17 @@ function verify(versionCode, releaseEnv, flags = ["--release"]) {
 
 const signed = { RAPT_UPLOAD_KEYSTORE_FILE: "upload.jks", GITHUB_RUN_NUMBER: "12" };
 
-test("the release job's APK check passes the ordered versionCode and refuses any other", () => {
-  const good = verify(String(12 + offset), signed);
+test("the release job's APK check passes the run number plus the offset and refuses any other", () => {
+  const good = verify("112", signed);
   assert.equal(good.status, 0, good.stderr);
   assert.match(good.stdout, /APK OK/);
   for (const flags of [["--release"], []]) {
-    const bad = verify(String(13 + offset), signed, flags);
+    const bad = verify("113", signed, flags);
     assert.equal(bad.status, 1);
-    assert.match(bad.stderr, new RegExp(`^FAIL: versionCode is ${13 + offset}, expected ${12 + offset} `));
+    assert.match(bad.stderr, /^FAIL: versionCode is 113, expected 112 /);
     assert.doesNotMatch(bad.stdout, /APK OK/);
   }
-  const unnumbered = verify(String(12 + offset), { RAPT_UPLOAD_KEYSTORE_FILE: "upload.jks" });
+  const unnumbered = verify("112", { RAPT_UPLOAD_KEYSTORE_FILE: "upload.jks" });
   assert.equal(unnumbered.status, 1);
   assert.match(unnumbered.stderr, /no versionCode to work out/);
 });
