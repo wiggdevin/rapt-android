@@ -4,7 +4,7 @@ Package: `com.zerosum.raptcards`. Minimum Android 6 (API 23), target Android 16 
 
 ## One-time setup
 
-These steps need the Google Play developer account and repository admin rights. None of the values below is ever committed.
+These steps need the Google Play developer account and repository admin rights. Never commit any of the values below: this repository is public.
 
 ### 1. Play Console
 
@@ -12,10 +12,10 @@ These steps need the Google Play developer account and repository admin rights. 
 2. Upload the store listing icon from `resources/play-store-icon-512.png`.
 3. Fill in the Data safety form for the whole experience, not only the wrapper. The app loads the `raptcards.com` storefront, so the declaration must cover everything the site collects through it. Take the list from the live site and its privacy policy, and keep these apart:
    - **Live AR frames.** The page reads the camera to find the card. The shell does not store or send these frames; what the page does with them must be confirmed against the player that ships.
-   - **Photos chosen or taken for a personalized card.** A file input in the page opens the system photo picker or the camera app. A photo taken this way is saved as a JPEG in the app's private `Pictures` folder and handed to the page, which can upload it. The shell does not delete that file; uninstalling the app does. Uploaded photos are collected data.
+   - **Photos chosen or taken for a personalized card.** A file input in the page opens Android's file picker, for one file or several and for whatever types the input accepts. An input marked `capture` that accepts `image/*` or `video/*` opens the camera app. A photo taken this way is saved as a JPEG in the app's private `Pictures` folder and handed to the page, which can upload it. The shell does not delete that file; uninstalling the app does. A captured video is stored wherever the camera app puts it. Uploaded files are collected data.
    - **Order and account data.** Name, email, delivery address, purchase history, and anything else the site asks for.
    - **Native code.** No analytics, no crash reporting, no advertising ID, no location, no microphone.
-4. The first bundle for a new app must be uploaded by hand in the Play Console. After that the workflow can upload.
+4. The first bundle for a new app must be uploaded by hand in the Play Console. Once sections 2 and 3 below are done, build it with this workflow (a manual run with upload off) and upload that one, so that its `versionCode` is part of the same numbering. After that the workflow can upload.
 
 ### 2. Upload key
 
@@ -33,15 +33,17 @@ base64 < upload.jks | tr -d '\n' | gh secret set RAPT_UPLOAD_KEYSTORE_BASE64 --e
 
 Set the three other signing secrets the same way with `gh secret set NAME --env play-release --repo wiggdevin/rapt-android`, which prompts for the value without echoing it.
 
-Custody: the keystore file and its passwords live in one place, the owner's vault. Move `upload.jks` there and delete the local copy. Do not keep copies on laptops, drives or chat. If the upload key is lost or exposed, Play App Signing lets you register a new one through Play Console support.
+Custody: the owner's vault holds the copy of record of the keystore file and its passwords. Move `upload.jks` there and delete the local copy. The environment secrets are working copies for signing. GitHub does not show them again, so they are no backup, and a key that exists only in GitHub is a setup fault. Do not keep other copies on laptops, drives or chat. If the upload key is lost or exposed, Play App Signing lets you register a new one through Play Console support.
 
 ### 3. GitHub protected environment
 
-**Do this step before storing any credential, the upload key included.** The workflow refuses a commit that is not in `main`, but a tagged commit could carry a changed workflow without that check. Only these settings stop that:
+**Do this step before storing any credential, the upload key included.** The workflow refuses a commit that is not in `main`, but a tagged commit could carry a changed workflow without that check. These settings must be in place before that protection means anything:
 
 1. Create the environment `play-release` (Settings, Environments) with a required reviewer.
 2. Limit its deployments to the branch `main` and to tags matching `v*`.
 3. Add a tag ruleset (Settings, Rules) for `v*` so that only the owner can create, move or delete those tags.
+
+Before approving a run, the reviewer opens the commit the run started from and checks that it is on `main` and that it contains `android/version-code-offset.txt` (a run of an older commit does not check the version-code order). For a tag run, they also check that the tag is the `version` in that commit's `package.json`. If the commit is not on `main`, reject the run whatever its log says: the commit could have changed the workflow or the scripts that do the checking.
 
 Only then add these environment secrets:
 
@@ -51,9 +53,9 @@ Only then add these environment secrets:
 | `RAPT_UPLOAD_KEYSTORE_PASSWORD` | Keystore password |
 | `RAPT_UPLOAD_KEY_ALIAS` | Key alias, for example `rapt-upload` |
 | `RAPT_UPLOAD_KEY_PASSWORD` | Key password |
-| `PLAY_SERVICE_ACCOUNT_JSON` | Optional. JSON key of a Google Cloud service account invited in the Play Console with release permission for this app only. Without it the workflow builds and signs but cannot upload. |
+| `PLAY_SERVICE_ACCOUNT_JSON` | Optional. JSON key of a Google Cloud service account invited in the Play Console with release permission for this app only. Without it the workflow still builds, signs and attaches the bundle, but a run that asks for an upload (every tag, or a manual run with upload on) then fails. |
 
-Optional environment variable `RAPT_VERSION_CODE_OFFSET` is added to the workflow run number to form `versionCode`. Leave it unset unless the version code must jump.
+`versionCode` is the release workflow's run number plus the number in `android/version-code-offset.txt`. The workflow adds the environment variable `RAPT_VERSION_CODE_OFFSET`, which must hold the same number as that file: leave it unset while the file says `0`. To make the code jump, raise the number in the file (at most nine digits) through a pull request, then set the variable to it. Never lower it. Check such a change carefully: every value that reaches the history of `main` counts, even one never released.
 
 Optional environment variable `RAPT_MEDIA_HOST` is the one extra host 3D models may be loaded from, as an exact lowercase host name. Unset means `raptcards.com` alone. The build fails on a scheme, port, path, list or wildcard.
 
@@ -72,23 +74,25 @@ Android only opens `https://raptcards.com/c/*` and `/e/*` in the app after it ve
 3. Publish it from the site repository (`ar-cards/site`, the `raptcards.com` deployment). That change belongs to the site owner, not this repository.
 4. Check on a device: `adb shell pm get-app-links com.zerosum.raptcards` should show `raptcards.com: verified`.
 
-**Submission gate.** Checkout runs in the browser and returns the buyer through an App Link, so do not submit the app until this file is live and verified.
+**Submission gate.** Checkout runs in the browser. Coming back into the app relies on an App Link, which needs this file and does not work on every phone or browser. Do not submit the app until the file is live and verified.
 
 Until this file is live, links still open in the browser and the app works when opened from the launcher.
 
 ## Cutting a release
 
-**Only reviewed `main` is released.** Before the signing job can start, a job with no access to secrets checks that the commit is already in the history of `main`, that a tag matches the version in `package.json`, and that a manual run was started from `main`. The signing job builds exactly the commit that was checked.
+**Only what is in `main` can be released.** Before the signing job can start, a job that has no signing or Play credentials checks that the commit is already in the history of `main`, that a tag matches the version in `package.json`, that a manual run was started from `main`, and that the commit's version-code offset is the highest `main` has had. The signing job builds exactly the commit that was checked. Whether what is in `main` was reviewed depends on how `main` is protected and on the reviewer set up in section 3, not on this check.
 
 1. Bump `version` in `package.json` (this becomes `versionName`) through a normal pull request.
 2. Either tag the merge commit `vX.Y.Z` (the tag must match `package.json`), or run the **Android Play Store Release** workflow by hand from `main` and choose the track.
 3. Approve the `play-release` environment when GitHub asks.
-4. The workflow runs typecheck, tests, lint and unit tests, builds the signed bundle, checks the signature and attaches the `.aab` as an artifact.
-5. With upload on, the bundle goes to the chosen track. Tags upload to `internal` as a `draft`. Promote it in the Play Console after testing.
+4. The workflow runs typecheck, tests, lint and unit tests, builds the signed bundle, checks the release APK (its `versionCode` included) and the bundle's signature, and attaches the `.aab` as an artifact.
+5. A tag asks for an upload to `internal` as a `draft`. A manual run asks for one only with **upload** on, to the chosen track. The upload needs the Play credentials, and Play can still refuse it; the signed `.aab` stays attached to the run either way. Promote the release in the Play Console after testing.
 
-`versionCode` is the workflow run number plus the offset, so it rises on every new run without a commit.
+`versionCode` rises with every new run without a commit: run numbers only go up, and the offset may only be raised. A release is refused if its commit's offset is below one `main` has had, or if the signed build's `versionCode` is not the run number plus the offset.
 
-Do not use **Re-run jobs** on a release run. A re-run keeps the same run number and so the same `versionCode`, which Play rejects once that code has been uploaded. The workflow refuses re-runs for this reason. If a run fails, fix the cause and start a new run (a fresh dispatch, or a new tag).
+Both checks know only this workflow's numbering, not what Play holds. Do not rename or replace `.github/workflows/android-release.yml` (its run numbers would start again at 1), and do not upload by hand a bundle it did not build. If either happens, raise the offset above the highest code Play has before the next release.
+
+Do not use **Re-run jobs** on a release run. A re-run keeps the run number, so it would reuse that run's `versionCode`. The workflow refuses a re-run before it computes a code or signs anything. If a run fails, fix the cause and start a new run (a fresh dispatch, or a new tag).
 
 ## Checks before promoting to production
 
@@ -105,4 +109,4 @@ Do not use **Re-run jobs** on a release run. A re-run keeps the same run number 
 
 ## Rollback
 
-Play cannot unpublish a version code. Halt the staged rollout in the Play Console, then ship a new release from the last good commit; the higher run number gives it a higher `versionCode`.
+Play cannot unpublish a version code. Halt the staged rollout in the Play Console, then release a fix from `main`: revert the bad change in a pull request that also bumps `version` in `package.json`, merge it, and tag the merge commit. The new run gets a higher `versionCode` than the one it replaces. Do not roll back by tagging an old commit: a tag with that commit's own version can pass every check, and would ship the old code under a higher `versionCode`.
