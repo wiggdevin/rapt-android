@@ -1,0 +1,7 @@
+icon.png: the shipped Rapt cARds app icon (1024x1024, the gift cut from the Teddy card art),
+copied unchanged from wiggdevin/ar-cards, branch feat/app-shell,
+CardLaunchAR/Assets.xcassets/AppIcon.appiconset/AppIcon-any.png.
+
+Every launcher icon and splash image under android/app/src/main/res is this photo-real artwork
+resized, padded with white or cropped by scripts/generate-android-assets.py.
+No new artwork was drawn. No SVG or vector drawables are used.

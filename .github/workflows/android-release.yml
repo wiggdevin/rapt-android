@@ -1,0 +1,149 @@
+name: Android Play Store Release
+
+# Builds the signed release bundle and, when asked, uploads it to Google Play.
+# Signing material lives only in the `play-release` protected environment (required reviewers).
+# Nothing here runs on pull requests, so forks can never reach the secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Google Play track
+        type: choice
+        default: internal
+        options: [internal, alpha, beta, production]
+      upload:
+        description: Upload the bundle to Google Play (off = build and sign only)
+        type: boolean
+        default: false
+      status:
+        description: Play release status (draft stays unpublished until promoted in the Play Console)
+        type: choice
+        default: draft
+        options: [draft, completed]
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  # No environment and no credentials here: the signing job starts only after this one passes.
+  check:
+    name: Only reviewed main is released
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # All of main's history, to tell whether the commit is part of it.
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - id: source
+        run: node scripts/release-source.mjs
+
+  release:
+    name: Signed bundle
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: play-release
+    env:
+      # Play needs a versionCode that only goes up. Run numbers do; the offset lets it jump if ever needed.
+      RAPT_VERSION_CODE_OFFSET: ${{ vars.RAPT_VERSION_CODE_OFFSET || '0' }}
+      # Optional media host for 3D models. Empty means raptcards.com alone.
+      RAPT_MEDIA_HOST: ${{ vars.RAPT_MEDIA_HOST }}
+      HAS_PLAY_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+    steps:
+      - name: Refuse re-runs (a re-run would reuse this run's versionCode)
+        if: ${{ github.run_attempt > 1 }}
+        run: |
+          echo "::error::Re-running reuses versionCode. Start a new run of this workflow instead (docs/RELEASE.md)."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@d9d69bd53b82c40a04b07db222e699e178d0a04e # v6.5.0
+        with:
+          cache-disabled: true
+
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      - name: Compute versionCode
+        run: echo "RAPT_VERSION_CODE=$(( GITHUB_RUN_NUMBER + RAPT_VERSION_CODE_OFFSET ))" >> "$GITHUB_ENV"
+
+      - name: Write the upload keystore to a temp file
+        env:
+          RAPT_UPLOAD_KEYSTORE_BASE64: ${{ secrets.RAPT_UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "${RAPT_UPLOAD_KEYSTORE_BASE64}" ]; then
+            echo "::error::RAPT_UPLOAD_KEYSTORE_BASE64 is not set in the play-release environment (docs/RELEASE.md)"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "${RAPT_UPLOAD_KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/upload.jks"
+          echo "RAPT_UPLOAD_KEYSTORE_FILE=${RUNNER_TEMP}/upload.jks" >> "$GITHUB_ENV"
+
+      - name: Unit tests, lint and signed release bundle
+        working-directory: android
+        env:
+          RAPT_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.RAPT_UPLOAD_KEYSTORE_PASSWORD }}
+          RAPT_UPLOAD_KEY_ALIAS: ${{ secrets.RAPT_UPLOAD_KEY_ALIAS }}
+          RAPT_UPLOAD_KEY_PASSWORD: ${{ secrets.RAPT_UPLOAD_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease bundleRelease
+
+      - name: Verify the release APK built from the same sources (package, SDK levels, App Links, permissions, not debuggable)
+        run: node scripts/verify-apk.mjs --release android/app/build/outputs/apk/release/app-release.apk
+
+      - name: The bundle must be signed
+        run: |
+          jarsigner -verify android/app/build/outputs/bundle/release/app-release.aab | tee "${RUNNER_TEMP}/verify.txt"
+          grep -q "jar verified" "${RUNNER_TEMP}/verify.txt"
+          sha256sum android/app/build/outputs/bundle/release/app-release.aab
+
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/upload.jks"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rapt-android-release-${{ env.RAPT_VERSION_CODE }}
+          retention-days: 30
+          if-no-files-found: error
+          path: android/app/build/outputs/bundle/release/app-release.aab
+
+      - name: Upload to Google Play
+        if: ${{ (github.event_name == 'push' || inputs.upload) && env.HAS_PLAY_CREDENTIALS == 'true' }}
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.zerosum.raptcards
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          track: ${{ inputs.track || 'internal' }}
+          status: ${{ inputs.status || 'draft' }}
+
+      - name: Upload was requested but Play credentials are missing
+        if: ${{ (github.event_name == 'push' || inputs.upload) && env.HAS_PLAY_CREDENTIALS != 'true' }}
+        run: |
+          echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set in the play-release environment; the signed bundle is attached as an artifact"
+          exit 1

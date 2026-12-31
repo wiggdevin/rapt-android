@@ -1,18 +1,77 @@
-name: Android Shell Config & Supply-Chain CI
+name: Android Shell CI
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
+    name: Config, typecheck and tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run verify
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Generated native config must match the committed project
+        run: git diff --exit-code -- android
+
+  android:
+    name: Android build, unit tests and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: verify
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@d9d69bd53b82c40a04b07db222e699e178d0a04e # v6.5.0
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Unit tests, lint, debug APK, unsigned release APK and bundle
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
+      - name: Verify the debug APK (package, SDK levels, App Links, permissions)
+        run: node scripts/verify-apk.mjs android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify the release APK (same contract, and not debuggable)
+        run: node scripts/verify-apk.mjs --release android/app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: The CI bundle must be unsigned (signing material exists only in the release environment)
+        run: |
+          if unzip -l android/app/build/outputs/bundle/release/app-release.aab | grep -E 'META-INF/.*\.(RSA|DSA|EC)$'; then
+            echo "::error::release bundle is signed in CI; signing must only happen in the release workflow"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-ci-${{ github.sha }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/reports/lint-results-debug.html
+            android/app/build/reports/tests/testDebugUnitTest/

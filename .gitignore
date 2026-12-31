@@ -11,3 +11,13 @@ build/
 *.age
 *.p12
 .DS_Store
+
+# Android signing and Play credentials: never committed (this repository is public).
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+play-service-account*.json
+*service-account*.json
+*.aab
+*.apk

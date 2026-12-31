@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the folder Capacitor's file chooser writes a camera capture to (app-private Pictures). -->
+<paths>
+    <external-files-path name="captures" path="Pictures/" />
+</paths>

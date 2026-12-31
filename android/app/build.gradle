@@ -1,0 +1,103 @@
+import groovy.json.JsonSlurper
+
+apply plugin: 'com.android.application'
+
+// versionName follows package.json. versionCode comes from CI (RAPT_VERSION_CODE) and must only go up.
+def packageJson = new JsonSlurper().parse(rootProject.file('../package.json'))
+def raptVersionName = packageJson.version as String
+def raptVersionCode = (System.getenv('RAPT_VERSION_CODE') ?: '1') as Integer
+
+// Release signing exists only inside the GitHub Actions protected environment, which writes the
+// upload keystore to a temp file and exports these variables. This repository is public: no
+// keystore or password is ever committed, and a build without them stays unsigned.
+def raptKeystoreFile = System.getenv('RAPT_UPLOAD_KEYSTORE_FILE')
+// The one extra host 3D models may come from (see ModelHosts.java). Empty means the site alone.
+def raptMediaHost = System.getenv('RAPT_MEDIA_HOST') ?: ''
+if (raptMediaHost && !(raptMediaHost ==~ /(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}/)) {
+    throw new GradleException('RAPT_MEDIA_HOST must be one lowercase host name, without scheme, port, path or wildcard')
+}
+def hasReleaseSigning = raptKeystoreFile != null && !raptKeystoreFile.isEmpty() && file(raptKeystoreFile).exists()
+
+android {
+    namespace "com.zerosum.raptcards"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.zerosum.raptcards"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode raptVersionCode
+        versionName raptVersionName
+        buildConfigField "String", "MEDIA_HOST", "\"${raptMediaHost}\""
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    testOptions {
+        // Robolectric tests read the merged manifest and resources.
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            testLogging {
+                events 'failed'
+                exceptionFormat 'full'
+            }
+        }
+    }
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(raptKeystoreFile)
+                storePassword System.getenv('RAPT_UPLOAD_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('RAPT_UPLOAD_KEY_ALIAS')
+                keyPassword System.getenv('RAPT_UPLOAD_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+    lint {
+        abortOnError true
+        checkReleaseBuilds true
+        warningsAsErrors false
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    testImplementation "org.robolectric:robolectric:$robolectricVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
