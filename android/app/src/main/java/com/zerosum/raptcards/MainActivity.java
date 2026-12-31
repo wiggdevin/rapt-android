@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
     private static final String CONFIG_ASSET = "capacitor.config.json";
 
     private RetryMemory retryMemory;
+    private OldWebViewScreen oldWebViewScreen;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -36,8 +37,10 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         retryMemory = new RetryMemory(bridge.getErrorUrl());
+        final ShellActions actions = new ShellActions(this, bridge.getWebView());
+        oldWebViewScreen = new OldWebViewScreen(this, bridge.getWebView(), actions::openInBrowserOnly);
         final NavigationHandler navigation = new NavigationHandler(
-            new ShellActions(this, bridge.getWebView()),
+            actions,
             retryMemory,
             ModelHosts.with(BuildConfig.MEDIA_HOST),
             bridge.isMinimumWebViewInstalled()
@@ -46,7 +49,9 @@ public class MainActivity extends BridgeActivity {
         // can run before these are in place.
         bridge.setWebViewClient(new RaptWebViewClient(bridge, navigation, retryMemory));
         bridge.getWebView().setWebChromeClient(new RaptWebChromeClient(bridge));
-        if (launchLink != null && config == null) {
+        // Capacitor has loaded a start path already, except on a WebView below the minimum, where
+        // it shows the error page whatever the path says.
+        if (launchLink != null && (config == null || !bridge.isMinimumWebViewInstalled())) {
             openLink(launchLink);
         }
     }
@@ -64,18 +69,29 @@ public class MainActivity extends BridgeActivity {
      * Kept while the screen is recreated (a font size change, for example), in this process only: a
      * card link or a checkout session is never saved.
      *
-     * @return what "Try again" would open, or {@code null} when the retry page is not showing
+     * @return the order the old WebView screen offers, else what "Try again" would open, else
+     *     {@code null}
      */
     @Override
     @SuppressWarnings("deprecation")
     public Object onRetainCustomNonConfigurationInstance() {
-        return retryMemory == null ? null : retryMemory.retryTarget(bridge.getWebView().getUrl(), RetryMemory.RETRY_LINK);
+        if (retryMemory == null) {
+            return null;
+        }
+        final String offered = oldWebViewScreen.order();
+        return offered != null ? offered : retryMemory.retryTarget(bridge.getWebView().getUrl(), RetryMemory.RETRY_LINK);
     }
 
     private void openLink(String link) {
-        // On a WebView below the minimum, Capacitor keeps the bundled error page up instead.
-        if (bridge != null && bridge.getWebView() != null && bridge.isMinimumWebViewInstalled()) {
+        if (bridge == null || bridge.getWebView() == null) {
+            return;
+        }
+        if (bridge.isMinimumWebViewInstalled()) {
             bridge.getWebView().loadUrl(link);
+        } else {
+            // Capacitor keeps the bundled error page up. The checkout return gets its own screen over
+            // it; any other link takes that screen down.
+            oldWebViewScreen.show(DeepLinkRouter.orderStatus(link));
         }
     }
 

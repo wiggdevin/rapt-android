@@ -3,6 +3,7 @@ package com.zerosum.raptcards;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
@@ -12,6 +13,7 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Looper;
+import android.view.View;
 import android.webkit.LostConnection;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -41,6 +43,8 @@ import org.robolectric.shadows.ShadowWebView;
 public class AndroidWiringTest {
 
     private static final String CARD = "https://raptcards.com/c/SAMPLE_1";
+    private static final String ORDER = "https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1";
+    private static final String ORDER_LOOKUP = "https://raptcards.com/order-status/";
 
     @Before
     public void currentWebView() {
@@ -155,6 +159,8 @@ public class AndroidWiringTest {
         assertEquals(order, shadowOf(webView).getLastLoadedUrl());
         assertFalse(webView.canGoBack());
         assertNull("the raw link must be gone from the intent", activity.getIntent().getData());
+        assertNull("only an old WebView gets the native screen", activity.findViewById(R.id.old_webview_screen));
+        assertEquals(View.VISIBLE, webView.getVisibility());
     }
 
     @Test
@@ -198,20 +204,107 @@ public class AndroidWiringTest {
         assertEquals(home, shadowOf(webView).getLastLoadedUrl());
     }
 
-    @Test
-    public void anOldWebViewKeepsItsErrorPageOnACheckoutReturn() {
+    private static void oldWebView() {
         final PackageInfo old = new PackageInfo();
         old.packageName = "com.google.android.webview";
         old.versionName = "80.0.0.0";
         ShadowWebView.setCurrentWebViewPackage(old);
-        final ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup();
-        final WebView webView = controller.get().getBridge().getWebView();
-        assertFalse(controller.get().getBridge().isMinimumWebViewInstalled());
-        final String shown = shadowOf(webView).getLastLoadedUrl();
+    }
 
-        controller.newIntent(cardIntent("https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1"));
-        shadowOf(Looper.getMainLooper()).idle();
-        assertEquals(shown, shadowOf(webView).getLastLoadedUrl());
+    /** For a browser and not for this app: the selector is what keeps an App Link from coming back. */
+    private static void assertBrowserOnly(Intent intent, String url) {
+        assertNotNull(intent);
+        assertEquals(Intent.ACTION_VIEW, intent.getAction());
+        assertEquals(url, intent.getDataString());
+        assertEquals(Collections.singleton(Intent.CATEGORY_BROWSABLE), intent.getCategories());
+        assertNull(intent.getPackage());
+        assertNull(intent.getComponent());
+        assertNull(intent.getExtras());
+        assertEquals(0, intent.getFlags());
+        final Intent selector = intent.getSelector();
+        assertNotNull(selector);
+        assertEquals(Intent.ACTION_VIEW, selector.getAction());
+        assertEquals("https:", selector.getDataString());
+        assertEquals(Collections.singleton(Intent.CATEGORY_BROWSABLE), selector.getCategories());
+    }
+
+    /** The screen is up over the error page, and its button sends exactly this address to a browser. */
+    private static void assertOffersInBrowser(MainActivity activity, String url) {
+        final View screen = activity.findViewById(R.id.old_webview_screen);
+        assertNotNull("the old WebView screen must be up", screen);
+        final WebView webView = activity.getBridge().getWebView();
+        assertEquals(View.INVISIBLE, webView.getVisibility());
+        assertEquals("the WebView is never sent the order", activity.getBridge().getErrorUrl(), shadowOf(webView).getLastLoadedUrl());
+        screen.findViewById(R.id.old_webview_open).performClick();
+        assertBrowserOnly(shadowOf(activity).getNextStartedActivity(), url);
+        assertEquals(View.GONE, screen.findViewById(R.id.old_webview_no_browser).getVisibility());
+    }
+
+    @Test
+    public void anOldWebViewOffersTheBrowserOnACheckoutReturn() {
+        oldWebView();
+        final MainActivity activity = Robolectric.buildActivity(MainActivity.class, cardIntent(ORDER + "&utm_source=mail#top")).setup().get();
+
+        assertFalse(activity.getBridge().isMinimumWebViewInstalled());
+        assertNull("the raw link must be gone from the intent", activity.getIntent().getData());
+        assertOffersInBrowser(activity, ORDER);
+    }
+
+    @Test
+    public void anOldWebViewOffersTheReturnToARunningAppAndTheLatestOneWins() {
+        oldWebView();
+        final ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup();
+        assertNull("opening the app is not a checkout return", controller.get().findViewById(R.id.old_webview_screen));
+
+        controller.newIntent(cardIntent("https://raptcards.com/order-status?session_id=nonsense&next=x"));
+        final View first = controller.get().findViewById(R.id.old_webview_screen);
+        assertOffersInBrowser(controller.get(), ORDER_LOOKUP);
+
+        controller.newIntent(cardIntent(ORDER));
+        assertNull("only one screen at a time", first.getParent());
+        assertOffersInBrowser(controller.get(), ORDER);
+    }
+
+    @Test
+    public void anotherRaptLinkTakesTheOldWebViewScreenDown() {
+        oldWebView();
+        final ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, cardIntent(ORDER)).setup();
+        final MainActivity activity = controller.get();
+        final WebView webView = activity.getBridge().getWebView();
+
+        // Neither a link the shell refuses nor the launcher icon changes anything.
+        controller.newIntent(cardIntent("https://raptcards.com/account"));
+        controller.newIntent(new Intent(Intent.ACTION_MAIN));
+        assertNotNull(activity.findViewById(R.id.old_webview_screen));
+
+        controller.newIntent(cardIntent(CARD));
+        assertNull(activity.findViewById(R.id.old_webview_screen));
+        assertEquals(View.VISIBLE, webView.getVisibility());
+        assertEquals(activity.getBridge().getErrorUrl(), shadowOf(webView).getLastLoadedUrl());
+        assertNull("the order is forgotten with its screen", activity.onRetainCustomNonConfigurationInstance());
+    }
+
+    @Test
+    public void theOldWebViewScreenIsStillThereAfterTheScreenIsRebuilt() {
+        oldWebView();
+        final ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, cardIntent(ORDER)).setup();
+        final MainActivity first = controller.get();
+
+        controller.recreate();
+
+        assertNotSame(first, controller.get());
+        assertOffersInBrowser(controller.get(), ORDER);
+    }
+
+    @Test
+    public void aPhoneWithNoBrowserIsToldWhereToLook() {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        new OldWebViewScreen(activity, activity.getBridge().getWebView(), url -> false).show(ORDER_LOOKUP);
+        final View screen = activity.findViewById(R.id.old_webview_screen);
+
+        screen.findViewById(R.id.old_webview_open).performClick();
+
+        assertEquals(View.VISIBLE, screen.findViewById(R.id.old_webview_no_browser).getVisibility());
     }
 
     @Test

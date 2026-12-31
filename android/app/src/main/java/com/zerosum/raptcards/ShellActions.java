@@ -33,6 +33,20 @@ final class ShellActions implements NavigationHandler.Actions {
         start(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
     }
 
+    /**
+     * Opens one of the site's own pages in a browser. The app claims some of them as App Links, so a
+     * plain view intent could come straight back here. The selector asks for an app that opens any
+     * https address, and this one does not.
+     *
+     * @return false when no browser could open it
+     */
+    boolean openInBrowserOnly(String url) {
+        final Intent anyHttpsPage = new Intent(Intent.ACTION_VIEW, Uri.fromParts("https", "", null)).addCategory(Intent.CATEGORY_BROWSABLE);
+        final Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        intent.setSelector(anyHttpsPage);
+        return start(intent);
+    }
+
     @Override
     public boolean openSceneViewer(SceneViewerLink link) {
         // A new intent built only from validated values. Nothing else from the page is copied.

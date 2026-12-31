@@ -91,7 +91,7 @@ The app rebuilds the address the same way when it reloads it by itself ("Try aga
 
 The page must also work in the browser. Android opens the app only when the browser hands the link over, and Chrome may keep a redirect that no tap caused. If testing shows that, give the page an "Open in the app" button with an `intent://` link that names the package `com.zerosum.raptcards` and has a browser fallback. Hide that button inside the app (`window.Capacitor?.isNativePlatform()` is true there), because the app blocks `intent:` links other than Scene Viewer.
 
-Known limit: a phone whose System WebView is older than version 83 cannot show the site in the app. The return then lands on the "did not load" page. "Try again" opens the site's home page in the browser, without the order, so the buyer has to look it up there.
+Known limit: a phone whose System WebView is older than version 83 cannot show the site in the app. The return then shows a plain screen whose button opens the same order-status address, with its session id, in a browser. The browser may be as old as the WebView, so the `/order-status/` page should work in an old one. Serve `/order-status/?session_id=...` directly, with no server redirect (a trailing-slash redirect included): an old Chrome can hand a redirected address back to the app, which shows the same screen again. Check the real page from such a phone. Card and entitlement links on such a phone still land on the "did not load" page.
 
 ## Cutting a release
 

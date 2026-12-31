@@ -13,7 +13,7 @@ Rapt cARds for Android: a thin Capacitor 7 shell around `https://raptcards.com`.
 | Camera and Web AR | The `CAMERA` permission is declared, and Capacitor turns the page's `getUserMedia` request into the Android runtime prompt. Camera and ARCore hardware are optional, so every device can install. Only the exact origin `https://raptcards.com` gets the camera; microphone and location are always denied. | `CameraPolicy.java`, `RaptWebChromeClient.java` |
 | AR fallback | Android WebView has no WebXR, so the web player falls back to Google Scene Viewer through an `intent://` link. The shell rebuilds that link from validated parts and refuses every other `intent:` link. Unknown query keys refuse the link, and a card link can never be passed as the model. Models load from `raptcards.com`, plus one media host if `RAPT_MEDIA_HOST` is set at build time. | `SceneViewerLink.java`, `ModelHosts.java` |
 | Photos | The page can offer the system photo picker or the camera app through a file input. A photo taken this way is saved in the app's private Pictures folder and given to the page. | Capacitor, `file_paths.xml` |
-| Lock-down | Capacitor's cookie and HTTP objects are removed from the page, and file and content addresses are off. On a WebView older than version 83 the app shows the bundled error page instead of the site. Its "Try again" opens the home page in the browser; a link that was followed into the app is not carried over. | `RaptShellPlugin.java`, `RaptWebViewClient.java` |
+| Lock-down | Capacitor's cookie and HTTP objects are removed from the page, and file and content addresses are off. On a WebView older than version 83 the app shows the bundled error page instead of the site. Its "Try again" opens the home page in the browser; a card or entitlement link that was followed into the app is not carried over. The checkout return is carried over: a plain native screen offers the order in a browser, and only in a browser, so the app is not handed its own link back. | `RaptShellPlugin.java`, `RaptWebViewClient.java`, `OldWebViewScreen.java` |
 | Native plugins | None beyond the Capacitor runtime: the site calls none. A plugin is callable from the page, so add one only together with the page that uses it, and name that page here. | `package.json` |
 | Icons and splash | The shipped app icon artwork, resized into every density. This repository's sources contain no SVG, vector or shape drawables (AndroidX libraries bundle their own inside the APK). | `resources/`, `scripts/generate-android-assets.py` |
 | Release | Signed Android App Bundle built in a protected GitHub environment, optional upload to Google Play. | `.github/workflows/android-release.yml`, [docs/RELEASE.md](docs/RELEASE.md) |
@@ -51,7 +51,7 @@ Node 22.18 or newer (CI uses 24), JDK 21 and the Android SDK (platform 36) for t
 | `npm test` | Config, manifest, asset, workflow and secret-hygiene tests. |
 | `npm run build` | `cap sync android`: copy `www/` and the config into the native project. |
 | `npm run android:test` | JVM unit tests for the link rules. |
-| `cd android && ./gradlew :app:connectedDebugAndroidTest` | Instrumented tests. Needs a device or emulator, Android 12 or newer for all of them. |
+| `cd android && ./gradlew :app:connectedDebugAndroidTest` | Instrumented tests. Needs a device or emulator, Android 12 or newer for all of them except `OldWebViewTest`, which needs Android 8 to 10 with a WebView older than 83. |
 | `npm run android:lint` | Android lint. |
 | `npm run android:debug` | Debug APK at `android/app/build/outputs/apk/debug/`. |
 | `npm run android:bundle` | Release bundle. Unsigned unless the signing variables are set. |
@@ -67,7 +67,8 @@ Run `npm run typecheck && npm test && npm run build` before opening a pull reque
 
 1. `verify`: install with `--ignore-scripts`, typecheck, tests, `cap sync`, and a check that the committed native project matches what `cap sync` generates.
 2. `android`: Gradle unit tests, lint, debug APK, unsigned release APK and bundle, then `verify-apk.mjs` against both built APKs (the release one must not be debuggable). The debug APK and reports are uploaded as an artifact.
-3. `instrumented`: the tests in `android/app/src/androidTest` on an Android 14 emulator. WebView traffic never reaches the site in this job, because it goes to a closed port or to a test's own server on the emulator. The rest of the emulator is not cut off.
+3. `instrumented`: the tests in `android/app/src/androidTest`, except `OldWebViewTest`, on an Android 14 emulator. WebView traffic never reaches the site in this job, because it goes to a closed port or to a test's own server on the emulator. The rest of the emulator is not cut off.
+4. `old-webview`: `OldWebViewTest` alone on an Android 10 emulator, whose WebView is older than the minimum of 83. It fails, and does not skip, if that image ever ships a newer one.
 
 `secret-scan.yml` runs gitleaks on every commit. CI reads no credential that we create or store. The job token GitHub issues to every run, which the scan uses, is not one of them. Every action in every workflow is pinned to a commit SHA.
 

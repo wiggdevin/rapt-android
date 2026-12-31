@@ -2,4 +2,8 @@
 <resources>
     <string name="app_name">Rapt cARds</string>
     <string name="title_activity_main">Rapt cARds</string>
+    <string name="old_webview_title">Open your order in your browser</string>
+    <string name="old_webview_body">This phone\'s Android System WebView is too old for the app to show your order. To use the app, update Android System WebView or Chrome in Google Play.</string>
+    <string name="old_webview_open">Open my order in the browser</string>
+    <string name="old_webview_no_browser">No browser could open it. On another device, go to raptcards.com/order-status/ to look up your order.</string>
 </resources>
