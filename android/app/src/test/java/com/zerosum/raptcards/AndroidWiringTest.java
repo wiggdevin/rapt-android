@@ -9,11 +9,13 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Looper;
 import android.view.View;
+import android.widget.TextView;
 import android.webkit.LostConnection;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -296,15 +298,32 @@ public class AndroidWiringTest {
         assertOffersInBrowser(controller.get(), ORDER);
     }
 
+    /** A plain screen on which Android refuses every launch. */
+    public static final class RefusedLaunches extends Activity {
+        RuntimeException refusal;
+
+        @Override
+        public void startActivity(Intent intent) {
+            throw refusal;
+        }
+    }
+
     @Test
-    public void aPhoneWithNoBrowserIsToldWhereToLook() {
-        final MainActivity activity = launchedFromTheHomeScreen();
-        new OldWebViewScreen(activity, activity.getBridge().getWebView(), url -> false).show(ORDER_LOOKUP);
-        final View screen = activity.findViewById(R.id.old_webview_screen);
+    public void aRefusedBrowserLaunchTellsTheBuyerWhereToLook() {
+        final RuntimeException[] refusals = {new ActivityNotFoundException(), new SecurityException()};
+        for (RuntimeException refusal : refusals) {
+            final RefusedLaunches activity = Robolectric.buildActivity(RefusedLaunches.class).setup().get();
+            activity.refusal = refusal;
+            final WebView webView = new WebView(activity);
+            new OldWebViewScreen(activity, webView, new ShellActions(activity, webView)::openInBrowserOnly).show(ORDER);
+            final TextView help = activity.findViewById(R.id.old_webview_no_browser);
+            assertEquals(View.GONE, help.getVisibility());
 
-        screen.findViewById(R.id.old_webview_open).performClick();
+            activity.findViewById(R.id.old_webview_open).performClick();
 
-        assertEquals(View.VISIBLE, screen.findViewById(R.id.old_webview_no_browser).getVisibility());
+            assertEquals(refusal.toString(), View.VISIBLE, help.getVisibility());
+            assertEquals(activity.getString(R.string.old_webview_no_browser), help.getText().toString());
+        }
     }
 
     @Test

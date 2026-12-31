@@ -91,7 +91,7 @@ The app rebuilds the address the same way when it reloads it by itself ("Try aga
 
 The page must also work in the browser. Android opens the app only when the browser hands the link over, and Chrome may keep a redirect that no tap caused. If testing shows that, give the page an "Open in the app" button with an `intent://` link that names the package `com.zerosum.raptcards` and has a browser fallback. Hide that button inside the app (`window.Capacitor?.isNativePlatform()` is true there), because the app blocks `intent:` links other than Scene Viewer.
 
-Known limit: a phone whose System WebView is older than version 83 cannot show the site in the app. The return then shows a plain screen whose button opens the same order-status address, with its session id, in a browser. The browser may be as old as the WebView, so the `/order-status/` page should work in an old one. Serve `/order-status/?session_id=...` directly, with no server redirect (a trailing-slash redirect included): an old Chrome can hand a redirected address back to the app, which shows the same screen again. Check the real page from such a phone. Card and entitlement links on such a phone still land on the "did not load" page.
+Known limit: a phone whose System WebView is older than version 83 cannot show the site in the app. The return then shows a plain screen whose button sends the same order-status address, with its session id, to an app that opens any https address. This app does not, so it is not handed the link back (checked on the Android 10 emulator image). The phone decides which app answers: the request names no browser. The browser may be as old as the WebView, so the `/order-status/` page should work in an old one. Serve `/order-status/?session_id=...` directly, with no server redirect (a trailing-slash redirect included): an old Chrome can hand a redirected address back to the app, which shows the same screen again. Check the real page from such a phone. Card and entitlement links on such a phone still land on the "did not load" page.
 
 ## Cutting a release
 
@@ -116,6 +116,8 @@ Do not use **Re-run jobs** on a release run. A re-run keeps the same run number 
 - Open a card and allow the camera when asked. Deny it once and confirm the page still works.
 - Tap the AR button: Scene Viewer should open, and return to the app on back.
 - Turn on aeroplane mode and open a card link: the error page appears. Turn it off and tap "Try again": the same card opens.
+- Request `https://raptcards.com/order-status/`, alone and with a `?session_id=cs_test_...` value: both answer 200 with no redirect, and the page offers the order look-up. The old WebView screen sends buyers there.
+- On a phone with a System WebView older than 83 and Chrome as its browser, come back from checkout and tap "Look up my order": Chrome opens the order page and the app does not come back.
 
 ## Dependency advisories
 
