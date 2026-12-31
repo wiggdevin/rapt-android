@@ -88,6 +88,9 @@ test("every plugin Capacitor adds by itself has an empty stand-in of the same na
   assert.ok(registration, "Capacitor changed how it registers plugins");
   const builtIn = [...registration.matchAll(/registerPlugin\(com\.getcapacitor\.plugin\.(\w+)\.class\)/g)].map((m) => m[1]).sort();
   assert.deepEqual(builtIn, ["CapacitorCookies", "CapacitorHttp", "WebView"]);
+  // Besides those there are only the two loops over the app's own plugins, so a new one in another
+  // spelling is noticed too.
+  assert.equal(registration.match(/registerPlugin\w*\(/g)?.length, builtIn.length + 2);
 
   const stands = read("android/app/src/main/java/com/zerosum/raptcards/EmptyPlugins.java");
   const main = read("android/app/src/main/java/com/zerosum/raptcards/MainActivity.java");

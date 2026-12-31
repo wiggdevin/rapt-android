@@ -216,6 +216,9 @@ public class WebViewLockdownTest {
         shell.openSitePage("");
         shell.evaluate("window.replies = {}; window.androidBridge.addEventListener('message', event => { "
             + "const reply = JSON.parse(event.data); window.replies[reply.callbackId] = reply.success; }); 0");
+        // Capacitor notes where to answer only after it has handed a message over, so the first
+        // answer of a new screen can go elsewhere. This one is for that and is never awaited.
+        send("prime", "NoSuchPlugin", "run", "{}");
     }
 
     /** One call to each plugin, then one to a plugin that does not exist, which is always answered. */
