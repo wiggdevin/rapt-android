@@ -35,6 +35,8 @@ import org.junit.runner.RunWith;
 @SdkSuppress(minSdkVersion = 26)
 public class NavigationBoundaryTest {
 
+    private static final String PAID = "https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1";
+
     private static final String MODEL = "file=https%3A%2F%2Fraptcards.com%2Fmodels%2Fgift.glb";
 
     @Rule
@@ -89,6 +91,20 @@ public class NavigationBoundaryTest {
         assertFalse(shell.askFromPage(OTHER_CARD));
         shell.awaitFailedLoads(OTHER_CARD, 1);
         assertNoUnverifiedIntents();
+    }
+
+    @Test
+    public void tryAgainOnAnOrderStatusPageKeepsOnlyTheSession() {
+        // The site's own navigation loads as asked.
+        assertFalse(shell.askFromPage(PAID + "&next=x"));
+        shell.awaitFailedLoads(PAID + "&next=x", 1);
+        shell.awaitRetryPage(2);
+
+        shell.tapTryAgain();
+
+        // The app's own reload is rebuilt.
+        shell.awaitFailedLoads(PAID, 1);
+        assertEquals(Arrays.asList(HOME, PAID + "&next=x", PAID), shell.recorder().failed);
     }
 
     @Test

@@ -116,4 +116,28 @@ public class NavigationHandlerTest {
         assertTrue(old.handle(RetryMemory.RETRY_LINK, true));
         assertEquals(Arrays.asList("browser " + RetryMemory.RETRY_LINK), actions.calls);
     }
+
+    private static final String ORDER = "https://raptcards.com/order-status/";
+
+    /** Pages on the site's own host move around that host as they like. */
+    @Test
+    public void theSitesOwnOrderStatusNavigationsAreNotRewrittenOrRefused() {
+        for (String url : new String[] {
+            ORDER + "?session_id=bad&next=x#top",
+            ORDER + "?email=a%40example.com",
+            ORDER + "extra",
+            "https://raptcards.com/order-status?session_id=cs_test_A",
+        }) {
+            assertFalse(url, handler.handle(url, true));
+        }
+        didNothing();
+    }
+
+    @Test
+    public void aViewerFallbackToTheOrderStatusPageIsRebuilt() {
+        actions.viewerInstalled = false;
+        final String link = SceneViewerLinkTest.GOOD.replace(";end;", ";S.browser_fallback_url=https%3A%2F%2Fraptcards.com%2Forder-status%2F%3Fnext%3Dx;end;");
+        assertTrue(handler.handle(link, true));
+        assertEquals(Arrays.asList("viewer com.google.ar.core", "app " + ORDER), actions.calls);
+    }
 }

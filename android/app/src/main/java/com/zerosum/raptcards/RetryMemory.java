@@ -45,7 +45,10 @@ public final class RetryMemory {
         if (destination == null || destination.equals(RETRY_LINK)) {
             return null;
         }
-        return destination;
+        // The app is about to load this by itself (Try again, or a rebuilt screen), so the
+        // order-status rule applies as it does to a link from another app.
+        final String order = DeepLinkRouter.orderStatus(destination);
+        return order != null ? order : destination;
     }
 
     static boolean isRaptPage(String url) {

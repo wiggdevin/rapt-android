@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { EXPECTED } from "../scripts/verify-apk.mjs";
 import { read } from "./helpers.mjs";
 
 const manifest = read("android/app/src/main/AndroidManifest.xml");
@@ -20,17 +21,33 @@ test("exactly one VIEW intent filter, and it is a verified App Link", () => {
   assert.match(appLinks[0].body, /android\.intent\.category\.BROWSABLE/);
 });
 
-test("App Links cover only https://raptcards.com/c/* and /e/*", () => {
+test("App Links cover only https://raptcards.com/c/*, /e/* and /order-status", () => {
   const data = [...appLinks[0].body.matchAll(/<data\b[^>]*>/g)].map((m) => m[0]);
   const values = (/** @type {string} */ name) => data.map((d) => attr(d, name)).filter((v) => v !== null);
   assert.deepEqual(values("scheme"), ["https"]);
   assert.deepEqual(values("host"), ["raptcards.com"]);
   assert.deepEqual(values("pathPrefix").sort(), ["/c/", "/e/"]);
-  for (const other of ["path", "pathPattern", "pathAdvancedPattern", "pathSuffix", "port", "mimeType"]) {
-    assert.deepEqual(values(other), [], `unexpected android:${other}`);
-  }
+  // Exact paths: a prefix would also claim /order-status-anything.
+  assert.deepEqual(values("path").sort(), ["/order-status", "/order-status/"]);
+  // The APK check must demand the same ones.
+  assert.deepEqual(values("pathPrefix").sort(), [...EXPECTED.appLinkPathPrefixes].sort());
+  assert.deepEqual(values("path").sort(), [...EXPECTED.appLinkPaths].sort());
   // One attribute per <data> tag, so Android never builds a wider match than intended.
   for (const d of data) assert.equal((d.match(/android:/g) ?? []).length, 1, d);
+});
+
+test("the App Links filter has no other matching rule", () => {
+  const [{ open, body }] = appLinks;
+  const names = (/** @type {string} */ text) => [...text.matchAll(/([\w:.-]+)\s*=/g)].map((m) => m[1]);
+  assert.deepEqual(names(open), ["android:autoVerify"]);
+  // A new element or attribute (ssp, port, mimeType, a relative filter group) could widen the claim.
+  assert.deepEqual([...new Set([...body.matchAll(/<([\w-]+)/g)].map((m) => m[1]))].sort(), ["action", "category", "data"]);
+  const inside = (/** @type {string} */ tag) => [...body.matchAll(new RegExp(`<${tag}\\b[^>]*>`, "g"))].map((m) => m[0]);
+  assert.deepEqual(inside("action").map((e) => attr(e, "name")), EXPECTED.appLinkActions);
+  assert.deepEqual(inside("category").map((e) => attr(e, "name")).sort(), EXPECTED.appLinkCategories);
+  for (const d of inside("data")) {
+    for (const name of names(d)) assert.ok(["android:scheme", "android:host", "android:path", "android:pathPrefix"].includes(name), `unexpected ${name}`);
+  }
 });
 
 test("no custom URL scheme is registered", () => {
@@ -85,4 +102,6 @@ test("the in-process link rules match the manifest", () => {
   assert.match(site, /HOST = "raptcards\.com"/);
   const router = read("android/app/src/main/java/com/zerosum/raptcards/DeepLinkRouter.java");
   assert.ok(router.includes('/(?:c|e)/[A-Za-z0-9_-]{1,128}'), "router pattern must cover exactly /c/ and /e/");
+  assert.ok(router.includes('"^https://raptcards\\\\.com(?::443)?/order-status/?$"'), "router pattern must cover exactly /order-status and /order-status/");
+  assert.ok(router.includes('"^cs_(test|live)_[A-Za-z0-9]+$"'), "router must keep only a well formed session id");
 });

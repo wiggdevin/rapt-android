@@ -59,7 +59,7 @@ Optional environment variable `RAPT_MEDIA_HOST` is the one extra host 3D models 
 
 ### 4. App Links verification
 
-Android only opens `https://raptcards.com/c/*` and `/e/*` in the app after it verifies the site. The site must serve `https://raptcards.com/.well-known/assetlinks.json` with HTTP 200, `Content-Type: application/json` and no redirect.
+Android only opens `https://raptcards.com/c/*`, `/e/*` and `/order-status` (the checkout return) in the app after it verifies the site. One `assetlinks.json` covers all of them: it names the app and its certificate, and the paths come from the app's manifest. The site must serve `https://raptcards.com/.well-known/assetlinks.json` with HTTP 200, `Content-Type: application/json` and no redirect.
 
 1. In the Play Console open Setup, App signing, and copy the SHA-256 fingerprint of the **app signing key certificate**.
 2. Generate the file:
@@ -72,9 +72,26 @@ Android only opens `https://raptcards.com/c/*` and `/e/*` in the app after it ve
 3. Publish it from the site repository (`ar-cards/site`, the `raptcards.com` deployment). That change belongs to the site owner, not this repository.
 4. Check on a device: `adb shell pm get-app-links com.zerosum.raptcards` should show `raptcards.com: verified`.
 
-**Submission gate.** Checkout runs in the browser and returns the buyer through an App Link, so do not submit the app until this file is live and verified.
+**Submission gate.** Checkout runs in the browser and returns the buyer through an App Link, so do not submit the app until this file is live and verified, and `https://raptcards.com/order-status/` answers with the order look-up.
 
 Until this file is live, links still open in the browser and the app works when opened from the launcher.
+
+### 5. Checkout return
+
+Checkout opens in the browser. The site gives Stripe Checkout these addresses:
+
+| Stripe setting | Address | Opens in |
+|---|---|---|
+| `success_url` | `https://raptcards.com/order-status/?session_id={CHECKOUT_SESSION_ID}` | the app |
+| `cancel_url` | `https://raptcards.com/cart/` | the browser (the app does not claim it) |
+
+From an `/order-status` link the app keeps one value, `session_id`, and only when it looks like a Checkout session id (`cs_test_...` or `cs_live_...`). It drops every other query value and the fragment. With no usable session id it opens `https://raptcards.com/order-status/` alone, so **the site must show "look up my order" there**, not an error.
+
+The app rebuilds the address the same way when it reloads it by itself ("Try again", or a screen that Android rebuilds), so the `/order-status/` page must work with `session_id` alone. The site's own navigations within `raptcards.com` are left as they are.
+
+The page must also work in the browser. Android opens the app only when the browser hands the link over, and Chrome may keep a redirect that no tap caused. If testing shows that, give the page an "Open in the app" button with an `intent://` link that names the package `com.zerosum.raptcards` and has a browser fallback. Hide that button inside the app (`window.Capacitor?.isNativePlatform()` is true there), because the app blocks `intent:` links other than Scene Viewer.
+
+Known limit: a phone whose System WebView is older than version 83 cannot show the site in the app. The return then lands on the "did not load" page. "Try again" opens the site's home page in the browser, without the order, so the buyer has to look it up there.
 
 ## Cutting a release
 
@@ -95,6 +112,7 @@ Do not use **Re-run jobs** on a release run. A re-run keeps the same run number 
 - Install from the internal track on a phone with ARCore and one without.
 - Open a card link from another app (messages, mail): it should open in Rapt cARds, on the card.
 - Scan a printed card with the system camera: same.
+- Buy with a Stripe test card, starting in the app. After paying, the app should open on the order status. If it stays in the browser, note the phone and browser (see "Checkout return").
 - Open a card and allow the camera when asked. Deny it once and confirm the page still works.
 - Tap the AR button: Scene Viewer should open, and return to the app on back.
 - Turn on aeroplane mode and open a card link: the error page appears. Turn it off and tap "Try again": the same card opens.
