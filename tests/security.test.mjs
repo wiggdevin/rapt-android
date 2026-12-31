@@ -49,6 +49,28 @@ test("CI checks that every instrumented test class ran", () => {
   assert.deepEqual([...new Set(named)].sort(), classes.sort());
 });
 
+// The Android 14 job holds some of the same commands, so only this job's own lines count here.
+test("the Android 10 job runs the old WebView tests and proves that each one passed", () => {
+  const job = read(".github/workflows/ci.yml").match(/^  old-webview:\n(?:(?: {4}.*)?\n)*/m)?.[0] ?? "";
+  assert.match(job, /^ +api-level: 29$/m);
+  assert.match(job, /:app:connectedDebugAndroidTest -Pandroid\.testInstrumentationRunnerArguments\.class=com\.zerosum\.raptcards\.OldWebViewTest -Pandroid\.testInstrumentationRunnerArguments\.raptOldWebView=required /);
+
+  const source = read("android/app/src/androidTest/java/com/zerosum/raptcards/OldWebViewTest.java");
+  const methods = [...source.matchAll(/@Test\s+public void (\w+)\(/g)].map((m) => m[1]);
+  assert.ok(methods.length >= 3, `found only ${methods.length} old WebView tests`);
+  // Every line of the step's script, so nothing before or after the command can forgive its failure.
+  const script = job.match(/^ {6}- name: All three old WebView tests ran and passed\n {8}run: \|\n((?: {8}.*\n)*)/m)?.[1] ?? "";
+  assert.deepEqual(script.split(/[\s\\]+/).filter(Boolean), [
+    "node",
+    "scripts/check-instrumented.mjs",
+    "android/app/build/outputs/androidTest-results",
+    ...methods.flatMap((method) => ["--require", `OldWebViewTest#${method}`]),
+    "OldWebViewTest",
+  ]);
+  // No step may be skipped or forgiven from outside its script. The report upload runs always().
+  assert.doesNotMatch(job, /continue-on-error|^ +(?:- )?if: (?!always\(\)$)/m);
+});
+
 test("the release workflow signs only inside the protected environment", () => {
   const release = read(".github/workflows/android-release.yml");
   assert.match(release, /^    environment: play-release$/m);

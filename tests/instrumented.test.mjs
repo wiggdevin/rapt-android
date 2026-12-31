@@ -29,9 +29,17 @@ test("a run fails when a class ran nothing, a case was skipped unasked or a case
   assert.deepEqual(checkCases(parseCases(report(testCase("ATest", "one"))), [], []), ["no test class was named"]);
 });
 
+test("a run fails when a required case is missing or did not pass", () => {
+  const run = (/** @type {string[]} */ ...cases) => checkCases(parseCases(report(...cases)), ["ATest"], [], ["ATest#one", "ATest#two"]);
+  assert.deepEqual(run(testCase("ATest", "one"), testCase("ATest", "two")), []);
+  assert.deepEqual(run(testCase("ATest", "one")), ["ATest#two did not pass"]);
+  assert.deepEqual(run(testCase("ATest", "one"), testCase("ATest", "two", "<skipped />")), ["ATest#two was skipped", "ATest#two did not pass"]);
+});
+
 test("the command fails the job without a report, and reads reports in subfolders", () => {
   const dir = mkdtempSync(join(tmpdir(), "reports-"));
-  const run = () => spawnSync(process.execPath, ["scripts/check-instrumented.mjs", dir, "ATest"], { cwd: root, encoding: "utf8" });
+  const run = (/** @type {string[]} */ ...options) =>
+    spawnSync(process.execPath, ["scripts/check-instrumented.mjs", dir, ...options, "ATest"], { cwd: root, encoding: "utf8" });
   try {
     assert.equal(run().status, 1);
     mkdirSync(join(dir, "connected", "debug"), { recursive: true });
@@ -39,6 +47,8 @@ test("the command fails the job without a report, and reads reports in subfolder
     const passed = run();
     assert.equal(passed.status, 0, passed.stderr);
     assert.match(passed.stdout, /^ATest: 1 passed, 0 skipped, 0 failed$/m);
+    assert.equal(run("--require", "ATest#one").status, 0);
+    assert.match(run("--require", "ATest#gone").stderr, /^FAIL: ATest#gone did not pass$/m);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
