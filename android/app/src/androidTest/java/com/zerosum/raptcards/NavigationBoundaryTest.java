@@ -130,8 +130,8 @@ public class NavigationBoundaryTest {
     }
 
     /**
-     * A frame navigating itself. A navigation that a frame aims at the whole page reaches the app as
-     * the page's own, which this does not cover.
+     * A frame navigating itself. {@link FrameRequestTest} covers a link a frame aims at the whole
+     * page, and pages from other hosts inside a frame.
      */
     @Test
     public void aFrameCannotTakeItselfToAnotherAppOrTheViewer() {
@@ -151,35 +151,16 @@ public class NavigationBoundaryTest {
         assertNoUnverifiedIntents();
     }
 
-    /** The WebView asks the app about none of these loads. The policy's allow rule has JVM tests. */
+    /** The WebView asks the navigation hook about none of these loads. */
     @Test
     public void framesOfTheSiteAndBlankFramesStillLoad() {
-        shell.recorder().pages.put(HOME + "frame", "<title>OWN</title>");
+        shell.recorder().serve(HOME + "frame", "<title>OWN</title>");
         shell.openSitePage("<iframe src='" + HOME + "frame'></iframe><iframe srcdoc='<title>DOC</title>'></iframe><iframe src='about:blank'></iframe>");
         assertEquals(
             "\"OWN DOC about:blank\"",
             shell.evaluate("[frames[0].document.title, frames[1].document.title, frames[2].location.href].join(' ')")
         );
         assertTrue(shell.recorder().frameAnswers.isEmpty());
-    }
-
-    /**
-     * The limit of the frame rule, written down in README.md under "Embedded frames": for https the
-     * WebView offers the app only main frame loads, so a frame on another host still loads. A
-     * failure here means this WebView has started asking, and the rule now decides. It checks only
-     * the WebView in the test device's image.
-     */
-    @Test
-    public void theWebViewDoesNotAskTheAppAboutAnHttpsFrame() {
-        final String other = "https://example.com/frame";
-        shell.recorder().pages.put(other, "<script>parent.postMessage('', '*')</script>");
-        shell.openSitePage("<script>addEventListener('message', e => window.seen = e.origin)</script><iframe src='" + other + "'></iframe>");
-        shell.await(
-            "the other host's frame to run, or the app to be asked about it",
-            () -> !shell.recorder().frameAnswers.isEmpty() || "\"https://example.com\"".equals(shell.evaluate("window.seen"))
-        );
-        assertTrue("the WebView asked the app about an https frame", shell.recorder().frameAnswers.isEmpty());
-        assertNoUnverifiedIntents();
     }
 
     private static String sceneViewer(String query) {

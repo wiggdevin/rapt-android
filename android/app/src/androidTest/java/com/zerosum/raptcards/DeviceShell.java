@@ -8,8 +8,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -24,6 +28,7 @@ import androidx.webkit.ProxyController;
 import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -115,9 +120,30 @@ final class DeviceShell extends ExternalResource {
         assertTrue("this WebView cannot redirect its traffic", WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE));
         // Without this feature Capacitor fetches pages itself, around the WebView's proxy.
         assertTrue("this WebView is too old for the tests", WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT));
+        proxyThrough(9);
+    }
+
+    /** Sends the WebView's traffic to a port on the device: a closed one, or a test's own server. */
+    static void proxyThrough(int port) throws InterruptedException {
         final CountDownLatch applied = new CountDownLatch(1);
-        ProxyController.getInstance().setProxyOverride(new ProxyConfig.Builder().addProxyRule("127.0.0.1:9").build(), Runnable::run, applied::countDown);
+        ProxyController.getInstance()
+            .setProxyOverride(new ProxyConfig.Builder().addProxyRule("127.0.0.1:" + port).build(), Runnable::run, applied::countDown);
         assertTrue("the proxy override was not applied", applied.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+    }
+
+    /** Touches the middle of the page as a finger does: a page lets only a person do some things. */
+    void tapMiddle() {
+        instrumentation.runOnMainSync(() -> {
+            final WebView webView = webView();
+            final long start = SystemClock.uptimeMillis();
+            for (int action : new int[] { MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP }) {
+                final long time = action == MotionEvent.ACTION_DOWN ? start : start + 50;
+                final MotionEvent event = MotionEvent.obtain(start, time, action, webView.getWidth() / 2f, webView.getHeight() / 2f, 0);
+                event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                webView.dispatchTouchEvent(event);
+                event.recycle();
+            }
+        });
     }
 
     /** Starts the app from nothing with this intent. */
@@ -256,8 +282,17 @@ final class DeviceShell extends ExternalResource {
         /** The same for the times a frame asked. */
         final List<Boolean> frameAnswers = new CopyOnWriteArrayList<>();
 
-        /** Pages the test serves in the network's place, by address. */
-        final Map<String, String> pages = new ConcurrentHashMap<>();
+        /** Every request the WebView put to the app, oldest first. */
+        final List<WebResourceRequest> requests = new CopyOnWriteArrayList<>();
+
+        /** The addresses the app answered itself with an error status, and the status. */
+        final Map<String, Integer> refused = new ConcurrentHashMap<>();
+
+        /** Set while a test's own server, with a certificate nothing trusts, stands for the site. */
+        volatile boolean trustTestServer;
+
+        /** What the test serves in the network's place, by address. */
+        private final Map<String, Served> served = new ConcurrentHashMap<>();
 
         final AtomicInteger retryPages = new AtomicInteger();
 
@@ -270,6 +305,15 @@ final class DeviceShell extends ExternalResource {
             this.retryPageUrl = retryPageUrl;
         }
 
+        /** Serves this at the address, for any page to read. */
+        void serve(String url, String type, byte[] body) {
+            served.put(url, new Served(type, body));
+        }
+
+        void serve(String url, String html) {
+            serve(url, "text/html", html.getBytes(StandardCharsets.UTF_8));
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             final boolean answer = app.shouldOverrideUrlLoading(view, request);
@@ -279,13 +323,33 @@ final class DeviceShell extends ExternalResource {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            requests.add(request);
             // The app is asked first, so anything it refuses or answers itself stays that way.
             final WebResourceResponse own = app.shouldInterceptRequest(view, request);
-            final String page = pages.get(String.valueOf(request.getUrl()));
-            if (own != null || page == null) {
+            final String url = String.valueOf(request.getUrl());
+            if (own != null) {
+                if (own.getStatusCode() >= 400) {
+                    refused.put(url, own.getStatusCode());
+                }
                 return own;
             }
-            return new WebResourceResponse("text/html", "utf-8", new ByteArrayInputStream(page.getBytes(StandardCharsets.UTF_8)));
+            final Served file = served.get(url);
+            if (file == null) {
+                return null;
+            }
+            final Map<String, String> headers = new HashMap<>();
+            headers.put("Access-Control-Allow-Origin", "*");
+            headers.put("Cache-Control", "no-store");
+            return new WebResourceResponse(file.type, "utf-8", 200, "OK", headers, new ByteArrayInputStream(file.body));
+        }
+
+        @Override
+        public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+            if (trustTestServer) {
+                handler.proceed();
+            } else {
+                app.onReceivedSslError(view, handler, error);
+            }
         }
 
         @Override
@@ -317,6 +381,17 @@ final class DeviceShell extends ExternalResource {
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
             return app.onRenderProcessGone(view, detail);
+        }
+
+        private static final class Served {
+
+            final String type;
+            final byte[] body;
+
+            Served(String type, byte[] body) {
+                this.type = type;
+                this.body = body;
+            }
         }
     }
 }
