@@ -1,7 +1,8 @@
 name: Android Play Store Release
 
 # Builds the signed release bundle and, when asked, uploads it to Google Play.
-# Signing material lives only in the `play-release` protected environment (required reviewers).
+# Signing material lives only in the `play-release` protected environment (required reviewers,
+# deployments from `main` only). A release is started by hand: a tag starts nothing.
 # Nothing here runs on pull requests, so forks can never reach the secrets.
 on:
   workflow_dispatch:
@@ -20,8 +21,6 @@ on:
         type: choice
         default: draft
         options: [draft, completed]
-  push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: read
@@ -133,7 +132,7 @@ jobs:
           path: android/app/build/outputs/bundle/release/app-release.aab
 
       - name: Upload to Google Play
-        if: ${{ (github.event_name == 'push' || inputs.upload) && env.HAS_PLAY_CREDENTIALS == 'true' }}
+        if: ${{ inputs.upload && env.HAS_PLAY_CREDENTIALS == 'true' }}
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -143,7 +142,7 @@ jobs:
           status: ${{ inputs.status || 'draft' }}
 
       - name: Upload was requested but Play credentials are missing
-        if: ${{ (github.event_name == 'push' || inputs.upload) && env.HAS_PLAY_CREDENTIALS != 'true' }}
+        if: ${{ inputs.upload && env.HAS_PLAY_CREDENTIALS != 'true' }}
         run: |
           echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set in the play-release environment; the signed bundle is attached as an artifact"
           exit 1

@@ -72,23 +72,16 @@ function assertRefused(result, reason) {
   assert.equal(result.output, "", "a refused run must not name a commit to sign");
 }
 
-test("a merged commit with a matching tag is released, and only that commit", () => {
-  assert.deepEqual(run("push", "refs/tags/v1.2.3", merged), { status: 0, stderr: "", output: `commit=${merged}\n` });
+test("a manual run on main releases the commit it was started from, and only that one", () => {
+  assert.deepEqual(run("workflow_dispatch", "refs/heads/main", merged), { status: 0, stderr: "", output: `commit=${merged}\n` });
 });
 
-test("an annotated tag resolves to the commit it names", () => {
-  git("tag", "-a", "v1.2.3", "-m", "release", merged);
-  const tagObject = git("rev-parse", "v1.2.3");
-  assert.notEqual(tagObject, merged);
-  assert.equal(run("push", "refs/tags/v1.2.3", tagObject).output, `commit=${merged}\n`);
-});
-
-test("a manual run on main is released", () => {
-  assert.equal(run("workflow_dispatch", "refs/heads/main", merged).status, 0);
-});
-
-test("an unmerged commit is refused even when its tag matches its version", () => {
-  assertRefused(run("push", "refs/tags/v1.3.0", unmerged), /not in the history of main/);
+test("a tag releases nothing, even one that matches the version of a commit on main", () => {
+  git("tag", "-a", "v1.2.3", "-m", "record", merged);
+  for (const sha of [merged, git("rev-parse", "v1.2.3")]) {
+    assertRefused(run("push", "refs/tags/v1.2.3", sha), /manual run on main/);
+    assertRefused(run("workflow_dispatch", "refs/tags/v1.2.3", sha), /manual run on main/);
+  }
 });
 
 test("an unmerged commit is refused on a run that claims to be main", () => {
@@ -96,26 +89,20 @@ test("an unmerged commit is refused on a run that claims to be main", () => {
 });
 
 test("a manual run from any other ref is refused, merged or not", () => {
-  for (const ref of ["refs/heads/feature", "refs/heads/not/main", "refs/tags/main", "refs/tags/v1.2.3", ""]) {
+  for (const ref of ["refs/heads/feature", "refs/heads/not/main", "refs/tags/main", ""]) {
     for (const sha of [merged, unmerged]) assertRefused(run("workflow_dispatch", ref, sha), /manual run on main/);
   }
 });
 
 test("anything but a full commit id is refused, even when git could resolve it", () => {
   for (const sha of [merged.slice(0, 12), "main", "HEAD", ""]) {
-    assertRefused(run("push", "refs/tags/v1.2.3", sha), /not a commit id/);
     assertRefused(run("workflow_dispatch", "refs/heads/main", sha), /not a commit id/);
   }
 });
 
 test("other events are refused", () => {
-  assertRefused(run("push", "refs/heads/main", merged), /manual run on main/);
-  assertRefused(run("pull_request", "refs/tags/v1.2.3", merged), /manual run on main/);
-});
-
-test("a tag that does not match the version is refused", () => {
-  for (const tag of ["v1.2.4", "1.2.3", "v1.2.3-rc"]) {
-    assertRefused(run("push", `refs/tags/${tag}`, merged), /does not match package\.json version 1\.2\.3/);
+  for (const event of ["push", "pull_request", "schedule", "release", "workflow_run", ""]) {
+    assertRefused(run(event, "refs/heads/main", merged), /manual run on main/);
   }
 });
 
@@ -154,15 +141,13 @@ function offsetHistory(name) {
     return g("rev-parse", "HEAD");
   };
   /**
-   * A run with main as it is now and, as on a runner, the commit being released checked out.
+   * A manual run with main as it is now and, as on a runner, the commit being released checked out.
    * @param {string} sha
-   * @param {string} [event]
-   * @param {string} [ref]
    */
-  const release = (sha, event = "workflow_dispatch", ref = "refs/heads/main") => {
+  const release = (sha) => {
     g("update-ref", "refs/remotes/origin/main", "main");
     g("checkout", "-q", "--detach", sha);
-    const result = run(event, ref, sha, repo);
+    const result = run("workflow_dispatch", "refs/heads/main", sha, repo);
     g("checkout", "-q", "main");
     return result;
   };
@@ -170,14 +155,12 @@ function offsetHistory(name) {
 }
 
 test("once the offset is raised, a commit from before the raise is refused", () => {
-  const { commit, release, g } = offsetHistory("raised");
+  const { commit, release } = offsetHistory("raised");
   const before = commit("0\n");
   const raised = commit("100\n");
   const later = commit("100\n");
   for (const sha of [raised, later]) assert.equal(release(sha).output, `commit=${sha}\n`);
   assertRefused(release(before), /offset 0, but main has had 100/);
-  g("tag", "v1.0.1", before);
-  assertRefused(release(before, "push", "refs/tags/v1.0.1"), /offset 0, but main has had 100/);
 });
 
 test("lowering the offset on main stops releases until it is back", () => {
@@ -233,6 +216,11 @@ test("an offset that is not one whole number is refused, and does not block the 
   }
   const fixed = commit("3\n");
   assert.equal(release(fixed).output, `commit=${fixed}\n`);
+});
+
+test("the release workflow is started by hand and by nothing else", () => {
+  const triggers = read(".github/workflows/android-release.yml").split(/^on:\n/m)[1].split(/^(?=\S)/m)[0];
+  assert.deepEqual([...triggers.matchAll(/^  ([\w-]+):/gm)].map((m) => m[1]), ["workflow_dispatch"]);
 });
 
 test("signing waits for the check, builds the checked commit, and the check sees no secret", () => {

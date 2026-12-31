@@ -2,6 +2,10 @@
 // Decides whether this workflow run may release, before any job that can see a secret starts.
 // Prints the one commit to build, and gives it to the signing job as the `commit` output.
 //
+// A release is a manual run on main and nothing else. An older commit carries its own copy of the
+// workflow and of this script, so the play-release environment must refuse every other ref as well
+// (docs/RELEASE.md, section 3).
+//
 // Needs a full clone with origin/main. Reads GITHUB_EVENT_NAME, GITHUB_REF and GITHUB_SHA.
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -59,23 +63,18 @@ function releaseCommit(env) {
   const { GITHUB_EVENT_NAME: event, GITHUB_REF: ref = "", GITHUB_SHA: sha = "" } = env;
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("GITHUB_SHA is not a commit id");
 
-  const tag = event === "push" && ref.startsWith("refs/tags/") ? ref.slice("refs/tags/".length) : null;
-  if (tag === null && !(event === "workflow_dispatch" && ref === "refs/heads/main")) {
-    throw new Error(`a release starts from a version tag or from a manual run on main, not from ${event} on "${ref}"`);
+  if (!(event === "workflow_dispatch" && ref === "refs/heads/main")) {
+    throw new Error(`a release starts only from a manual run on main, not from ${event} on "${ref}"`);
   }
 
   if (git("rev-parse", "--is-shallow-repository") !== "false") throw new Error("the clone is shallow, so main's history cannot be checked");
-  // An annotated tag is an object of its own: resolve it to the commit it names.
+  // Refuses an id that is no commit in this clone.
   const commit = git("rev-parse", "--verify", `${sha}^{commit}`);
   // Exit code 1 means "not an ancestor"; anything else but 0 means main itself could not be read.
   const { status } = spawnSync("git", ["merge-base", "--is-ancestor", commit, MAIN]);
   if (status === 1) throw new Error(`commit ${commit} is not in the history of main. Merge it through a reviewed pull request first`);
   if (status !== 0) throw new Error("origin/main could not be read, so its history cannot be checked");
 
-  if (tag !== null) {
-    const { version } = JSON.parse(git("show", `${commit}:package.json`));
-    if (tag !== `v${version}`) throw new Error(`tag ${tag} does not match package.json version ${version}`);
-  }
   checkVersionCodeOrder(commit);
   return commit;
 }

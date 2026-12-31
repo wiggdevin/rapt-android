@@ -37,13 +37,13 @@ Custody: the owner's vault holds the copy of record of the keystore file and its
 
 ### 3. GitHub protected environment
 
-**Do this step before storing any credential, the upload key included.** The workflow refuses a commit that is not in `main`, but a tagged commit could carry a changed workflow without that check. These settings must be in place before that protection means anything:
+**Do this step before storing any credential, the upload key included.** The workflow releases only from a manual run on `main`, but GitHub runs the workflow file of whatever ref a run starts from, and another branch, a tag or an older commit can carry one without that check. These settings must be in place before that protection means anything:
 
 1. Create the environment `play-release` (Settings, Environments) with a required reviewer.
-2. Limit its deployments to the branch `main` and to tags matching `v*`.
-3. Add a tag ruleset (Settings, Rules) for `v*` so that only the owner can create, move or delete those tags.
+2. Limit its deployments to the branch `main`, and allow no tags. A run started from any other ref then cannot reach the environment's secrets.
+3. Add a tag ruleset (Settings, Rules) for `v*` so that only the owner can create, move or delete those tags. They record what was released.
 
-Before approving a run, the reviewer opens the commit the run started from and checks that it is on `main` and that it contains `android/version-code-offset.txt` (a run of an older commit does not check the version-code order). For a tag run, they also check that the tag is the `version` in that commit's `package.json`. If the commit is not on `main`, reject the run whatever its log says: the commit could have changed the workflow or the scripts that do the checking.
+Before approving a run, the reviewer checks that it was started by hand from `main`, and that the commit it started from is on `main` and contains `android/version-code-offset.txt` (a commit without it predates the version-code checks). If any of that is not so, reject the run whatever its log says: the commit could have changed the workflow or the scripts that do the checking.
 
 Only then add these environment secrets:
 
@@ -53,7 +53,7 @@ Only then add these environment secrets:
 | `RAPT_UPLOAD_KEYSTORE_PASSWORD` | Keystore password |
 | `RAPT_UPLOAD_KEY_ALIAS` | Key alias, for example `rapt-upload` |
 | `RAPT_UPLOAD_KEY_PASSWORD` | Key password |
-| `PLAY_SERVICE_ACCOUNT_JSON` | Optional. JSON key of a Google Cloud service account invited in the Play Console with release permission for this app only. Without it the workflow still builds, signs and attaches the bundle, but a run that asks for an upload (every tag, or a manual run with upload on) then fails. |
+| `PLAY_SERVICE_ACCOUNT_JSON` | Optional. JSON key of a Google Cloud service account invited in the Play Console with release permission for this app only. Without it the workflow still builds, signs and attaches the bundle, but a run with **upload** on then fails. |
 
 `versionCode` is the release workflow's run number plus the number in `android/version-code-offset.txt`. The workflow adds the environment variable `RAPT_VERSION_CODE_OFFSET`, which must hold the same number as that file: leave it unset while the file says `0`. To make the code jump, raise the number in the file (at most nine digits) through a pull request, then set the variable to it. Never lower it. Check such a change carefully: every value that reaches the history of `main` counts, even one never released.
 
@@ -80,19 +80,20 @@ Until this file is live, links still open in the browser and the app works when 
 
 ## Cutting a release
 
-**Only what is in `main` can be released.** Before the signing job can start, a job that has no signing or Play credentials checks that the commit is already in the history of `main`, that a tag matches the version in `package.json`, that a manual run was started from `main`, and that the commit's version-code offset is the highest `main` has had. The signing job builds exactly the commit that was checked. Whether what is in `main` was reviewed depends on how `main` is protected and on the reviewer set up in section 3, not on this check.
+**A release is a manual run on `main`.** A tag starts nothing. Before the signing job can start, a job that has no signing or Play credentials checks that the run was started by hand from `main`, that the commit is in the history of `main`, and that its version-code offset is the highest `main` has had. Those are the checks of the commit the run started from, so what keeps older checks out is the environment's branch limit (section 3). The signing job builds exactly the commit that was checked. Whether what is in `main` was reviewed depends on how `main` is protected and on the reviewer, not on this check.
 
 1. Bump `version` in `package.json` (this becomes `versionName`) through a normal pull request.
-2. Either tag the merge commit `vX.Y.Z` (the tag must match `package.json`), or run the **Android Play Store Release** workflow by hand from `main` and choose the track.
+2. Run the **Android Play Store Release** workflow by hand from `main`. Choose the track, and turn **upload** on to send the bundle to Play (off builds and signs only).
 3. Approve the `play-release` environment when GitHub asks.
 4. The workflow runs typecheck, tests, lint and unit tests, builds the signed bundle, checks the release APK (its `versionCode` included) and the bundle's signature, and attaches the `.aab` as an artifact.
-5. A tag asks for an upload to `internal` as a `draft`. A manual run asks for one only with **upload** on, to the chosen track. The upload needs the Play credentials, and Play can still refuse it; the signed `.aab` stays attached to the run either way. Promote the release in the Play Console after testing.
+5. With **upload** on, the bundle goes to the chosen track, `internal` and `draft` unless you choose otherwise. The upload needs the Play credentials, and Play can still refuse it; the signed `.aab` stays attached to the run either way. Promote the release in the Play Console after testing.
+6. After a release succeeds, record it: tag the released commit `v` followed by the version in `package.json` (version `1.2.0` is tagged `v1.2.0`).
 
 `versionCode` rises with every new run without a commit: run numbers only go up, and the offset may only be raised. A release is refused if its commit's offset is below one `main` has had, or if the signed build's `versionCode` is not the run number plus the offset.
 
 Both checks know only this workflow's numbering, not what Play holds. Do not rename or replace `.github/workflows/android-release.yml` (its run numbers would start again at 1), and do not upload by hand a bundle it did not build. If either happens, raise the offset above the highest code Play has before the next release.
 
-Do not use **Re-run jobs** on a release run. A re-run keeps the run number, so it would reuse that run's `versionCode`. The workflow refuses a re-run before it computes a code or signs anything. If a run fails, fix the cause and start a new run (a fresh dispatch, or a new tag).
+Do not use **Re-run jobs** on a release run. A re-run keeps the run number, so it would reuse that run's `versionCode`. The workflow refuses a re-run before it computes a code or signs anything. If a run fails, fix the cause and start a new run from `main`.
 
 ## Checks before promoting to production
 
@@ -109,4 +110,4 @@ Do not use **Re-run jobs** on a release run. A re-run keeps the run number, so i
 
 ## Rollback
 
-Play cannot unpublish a version code. Halt the staged rollout in the Play Console, then release a fix from `main`: revert the bad change in a pull request that also bumps `version` in `package.json`, merge it, and tag the merge commit. The new run gets a higher `versionCode` than the one it replaces. Do not roll back by tagging an old commit: a tag with that commit's own version can pass every check, and would ship the old code under a higher `versionCode`.
+Play cannot unpublish a version code. Halt the staged rollout in the Play Console, then release a fix from `main`: revert the bad change in a pull request that also bumps `version` in `package.json`, merge it, and run the workflow from `main` as above. The new run gets a higher `versionCode` than the one it replaces.
