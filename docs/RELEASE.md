@@ -33,7 +33,7 @@ base64 < upload.jks | tr -d '\n' | gh secret set RAPT_UPLOAD_KEYSTORE_BASE64 --e
 
 Set the three other signing secrets the same way with `gh secret set NAME --env play-release --repo wiggdevin/rapt-android`, which prompts for the value without echoing it.
 
-Custody: the keystore file and its passwords live in one place, the company password manager entry "Rapt Android upload key". Move `upload.jks` into that entry as an attachment and delete the local copy. Do not keep copies on laptops, drives or chat. If the upload key is lost or exposed, Play App Signing lets you register a new one through Play Console support.
+Custody: the keystore file and its passwords live in one place, the owner's vault. Move `upload.jks` there and delete the local copy. Do not keep copies on laptops, drives or chat. If the upload key is lost or exposed, Play App Signing lets you register a new one through Play Console support.
 
 ### 3. GitHub protected environment
 
@@ -72,7 +72,7 @@ Android only opens `https://raptcards.com/c/*`, `/e/*` and `/order-status` (the 
 3. Publish it from the site repository (`ar-cards/site`, the `raptcards.com` deployment). That change belongs to the site owner, not this repository.
 4. Check on a device: `adb shell pm get-app-links com.zerosum.raptcards` should show `raptcards.com: verified`.
 
-**Submission gate.** Checkout runs in the browser and returns the buyer through an App Link, so do not submit the app until this file is live and verified.
+**Submission gate.** Checkout runs in the browser and returns the buyer through an App Link, so do not submit the app until this file is live and verified, and `https://raptcards.com/order-status/` answers with the order look-up.
 
 Until this file is live, links still open in the browser and the app works when opened from the launcher.
 
