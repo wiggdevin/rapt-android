@@ -17,7 +17,7 @@ Do not submit while any of these is open. The first three returned 404 when the 
 |---|---|
 | `https://raptcards.com/privacy` is live and final | Google requires a privacy policy, and the listing links to it. |
 | `https://raptcards.com/help` is live and final | The listing links to it. |
-| `https://raptcards.com/.well-known/assetlinks.json` is live, and App Links are verified on a phone | Card links open in the app, and buyers return to it after checkout, only once this works. |
+| `https://raptcards.com/.well-known/assetlinks.json` is live, and App Links are verified on a phone | Card links open in the app only once this works. Returning to the app after checkout also needs the order page address added to the app. |
 | Every "Pending owner verification" answer in `data-safety.md` is settled | A wrong answer is a policy violation. |
 | The app has been run on real phones | No device test has been done yet. |
 
