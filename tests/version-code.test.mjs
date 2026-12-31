@@ -70,20 +70,18 @@ function writeApk(versionCode) {
   ].join("\n");
   const name = (/** @type {string} */ element, /** @type {string} */ value) => [`        E: ${element} (line=1)`, `          A: android:name(0x01010003)="${value}"`];
   const data = (/** @type {string} */ attribute, /** @type {string} */ value) => [`        E: data (line=1)`, `          A: android:${attribute}(0x0101002b)="${value}"`];
-  // The checkout-return change adds fields to the contract. Read them when present, so this holds either way.
-  const links = /** @type {{ appLinkActions?: string[], appLinkCategories?: string[], appLinkPaths?: string[] }} */ (/** @type {object} */ (EXPECTED));
   const xmltree = [
     "E: manifest (line=1)",
     "  E: application (line=1)",
     "    E: activity (line=1)",
     "      E: intent-filter (line=1)",
     "        A: android:autoVerify(0x010104ee)=true",
-    ...(links.appLinkActions ?? ["android.intent.action.VIEW"]).flatMap((a) => name("action", a)),
-    ...(links.appLinkCategories ?? ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"]).flatMap((c) => name("category", c)),
+    ...EXPECTED.appLinkActions.flatMap((a) => name("action", a)),
+    ...EXPECTED.appLinkCategories.flatMap((c) => name("category", c)),
     ...data("scheme", "https"),
     ...data("host", EXPECTED.appLinkHost),
     ...EXPECTED.appLinkPathPrefixes.flatMap((p) => data("pathPrefix", p)),
-    ...(links.appLinkPaths ?? []).flatMap((p) => data("path", p)),
+    ...EXPECTED.appLinkPaths.flatMap((p) => data("path", p)),
   ].join("\n");
   writeFileSync(join(sdk, "badging.txt"), `${badging}\n`);
   writeFileSync(join(sdk, "xmltree.txt"), `${xmltree}\n`);
