@@ -17,6 +17,7 @@ public class MainActivity extends BridgeActivity {
 
     private RetryMemory retryMemory;
     private OldWebViewScreen oldWebViewScreen;
+    private RaptWebChromeClient chromeClient;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -51,7 +52,8 @@ public class MainActivity extends BridgeActivity {
         // Attached once the bridge exists. WebView callbacks arrive on this same thread, so none
         // can run before these are in place.
         bridge.setWebViewClient(new RaptWebViewClient(bridge, navigation, retryMemory));
-        bridge.getWebView().setWebChromeClient(new RaptWebChromeClient(bridge));
+        chromeClient = new RaptWebChromeClient(bridge);
+        bridge.getWebView().setWebChromeClient(chromeClient);
         // Capacitor has loaded a start path already, except on a WebView below the minimum, where
         // it shows the error page whatever the path says.
         if (launchLink != null && (config == null || !bridge.isMinimumWebViewInstalled())) {
@@ -65,6 +67,15 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         if (link != null) {
             openLink(link);
+        }
+    }
+
+    /** The shell asks for the camera itself, so Capacitor is not given the replies to those prompts. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (chromeClient == null || !chromeClient.onPromptClosed(requestCode)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         }
     }
 

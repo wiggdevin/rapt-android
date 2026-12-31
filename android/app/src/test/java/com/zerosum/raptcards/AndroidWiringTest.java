@@ -3,6 +3,7 @@ package com.zerosum.raptcards;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
@@ -39,6 +40,7 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -419,6 +421,7 @@ public class AndroidWiringTest {
     private static void assertRefused(String url, WebResourceResponse response) throws IOException {
         assertNotNull(url, response);
         assertEquals(url, 403, response.getStatusCode());
+        assertEquals(url, "text/plain", response.getMimeType());
         assertEquals(url, "", body(response));
         assertEquals(url, Collections.singletonMap("Cache-Control", "no-store"), response.getResponseHeaders());
     }
@@ -440,6 +443,8 @@ public class AndroidWiringTest {
             }
             // The site's own page in a frame, and the main frame, are left to the WebView.
             assertNull(webView.getWebViewClient().shouldInterceptRequest(webView, request("https://raptcards.com/frame", false, page)));
+            assertNull(webView.getWebViewClient().shouldInterceptRequest(webView, request("about:blank", false, page)));
+            assertNull(webView.getWebViewClient().shouldInterceptRequest(webView, request("about:srcdoc", false, page)));
             assertNull(webView.getWebViewClient().shouldInterceptRequest(webView, request("https://example.com/", true, page)));
         }
     }
@@ -496,12 +501,25 @@ public class AndroidWiringTest {
     @Test
     public void capacitorsBuiltInPluginsAreReplacedByEmptyOnes() {
         final Bridge bridge = launchedFromTheHomeScreen().getBridge();
-        final Set<String> inherited = new TreeSet<>();
+        // What Plugin itself offers a page. A Capacitor upgrade that adds a method fails here.
+        final Set<String> inherited = new TreeSet<>(
+            Arrays.asList("addListener", "checkPermissions", "removeAllListeners", "removeListener", "requestPermissions")
+        );
+        final Set<String> annotated = new TreeSet<>();
         for (Method method : Plugin.class.getMethods()) {
             if (method.isAnnotationPresent(PluginMethod.class)) {
-                inherited.add(method.getName());
+                annotated.add(method.getName());
             }
         }
+        assertEquals(inherited, annotated);
+
+        // Every plugin the bridge holds, so that one more from any source fails here.
+        final Map<String, PluginHandle> plugins = ReflectionHelpers.getField(bridge, "plugins");
+        assertEquals(
+            new TreeSet<>(Arrays.asList("CapacitorCookies", "CapacitorHttp", "RaptShell", "WebView")),
+            new TreeSet<>(plugins.keySet())
+        );
+        assertEmpty(bridge.getPlugin("RaptShell"), RaptShellPlugin.class, inherited);
 
         assertEmpty(bridge.getPlugin("WebView"), EmptyPlugins.NoWebView.class, inherited);
         assertEmpty(bridge.getPlugin("CapacitorCookies"), EmptyPlugins.NoCookies.class, inherited);
@@ -644,6 +662,8 @@ public class AndroidWiringTest {
             final Asked meanwhile = ask(client, "https://raptcards.com/", VIDEO);
             assertTrue(meanwhile.denied);
             assertNull(meanwhile.granted);
+            // Another request's cancellation is not this one's.
+            client.onPermissionRequestCanceled(meanwhile);
             assertEquals(0, camera.answers);
 
             final boolean allowed = result.length == 1 && result[0] == PackageManager.PERMISSION_GRANTED;
@@ -702,36 +722,178 @@ public class AndroidWiringTest {
         }
     }
 
+    private static int promptCode(Activity activity) {
+        return shadowOf(activity).getLastRequestedPermission().requestCode;
+    }
+
+    /** The actions of what the screen started since this was last asked. */
+    private static Set<String> started(Activity activity) {
+        final Set<String> actions = new TreeSet<>();
+        for (Intent next = shadowOf(activity).getNextStartedActivity(); next != null; next = shadowOf(activity).getNextStartedActivity()) {
+            actions.add(String.valueOf(next.getAction()));
+        }
+        return actions;
+    }
+
     @Test
-    public void theCameraAndACaptureInputNeverPromptTogether() {
+    public void aCaptureInputAndThePageShareOnePrompt() {
         final MainActivity activity = launchedFromTheHomeScreen();
         final WebView webView = activity.getBridge().getWebView();
         final WebChromeClient client = webView.getWebChromeClient();
-        final List<Uri[]> photos = new ArrayList<>();
 
-        final FileInput photo = new FileInput(true, "image/*");
+        for (String type : new String[] { "image/*", "video/*" }) {
+            final FileInput input = new FileInput(true, type);
+            final List<Uri[]> chosen = new ArrayList<>();
 
-        // The input's prompt is up: the page's camera is refused and the input still waits.
-        client.onShowFileChooser(webView, photos::add, photo);
-        assertTrue(ask(client, "https://raptcards.com/", VIDEO).denied);
-        assertEquals(0, photos.size());
-        answerPrompt(activity, PackageManager.PERMISSION_DENIED);
-        assertEquals(1, photos.size());
+            // The input's prompt is up: nothing else is served and no second prompt opens.
+            client.onShowFileChooser(webView, chosen::add, input);
+            final int code = promptCode(activity);
+            assertTrue(type, ask(client, "https://raptcards.com/", VIDEO).denied);
+            assertEquals(type, code, promptCode(activity));
+            assertEquals(type, 0, chosen.size());
+            client.onShowFileChooser(webView, chosen::add, input);
+            assertEquals(type, 1, chosen.size());
+            answerPrompt(activity, PackageManager.PERMISSION_DENIED);
+            assertEquals(type, 2, chosen.size());
+            assertNull(type, chosen.get(0));
+            assertNull(type, chosen.get(1));
 
-        // The page's prompt is up: the input gets nothing and the camera request still waits.
+            // The page's prompt is up: the input gets nothing and the page's request still waits.
+            final Asked camera = ask(client, "https://raptcards.com/", VIDEO);
+            client.onShowFileChooser(webView, chosen::add, input);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(type, 3, chosen.size());
+            assertNull(type, chosen.get(2));
+            // Inputs that need no permission open their picker as usual, so they are not answered yet.
+            client.onShowFileChooser(webView, chosen::add, new FileInput(false, type));
+            client.onShowFileChooser(webView, chosen::add, new FileInput(true, "audio/*"));
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(type, 3, chosen.size());
+            assertEquals(type, 0, camera.answers);
+            answerPrompt(activity, PackageManager.PERMISSION_DENIED);
+            assertEquals(type, 1, camera.answers);
+        }
+    }
+
+    @Test
+    public void aCaptureInputReachesCapacitorOnlyOnceTheAppHoldsTheCamera() {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebView webView = activity.getBridge().getWebView();
+        final WebChromeClient client = webView.getWebChromeClient();
+        final List<Uri[]> chosen = new ArrayList<>();
+
+        client.onShowFileChooser(webView, chosen::add, new FileInput(true, "image/*"));
+        assertFalse(started(activity).contains(Intent.ACTION_GET_CONTENT));
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.CAMERA);
+        answerPrompt(activity, PackageManager.PERMISSION_GRANTED);
+
+        // There is no camera app here, so Capacitor opens the picker. The input waits for it.
+        assertTrue(started(activity).contains(Intent.ACTION_GET_CONTENT));
+        assertEquals(0, chosen.size());
+
+        // Once the camera is held, an input goes straight to Capacitor.
+        client.onShowFileChooser(webView, chosen::add, new FileInput(true, "video/*"));
+        assertTrue(started(activity).contains(Intent.ACTION_GET_CONTENT));
+    }
+
+    @Test
+    public void aCaptureInputWhosePromptAndroidCancelsGetsNothingOnce() {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebView webView = activity.getBridge().getWebView();
+        final WebChromeClient client = webView.getWebChromeClient();
+
+        for (String type : new String[] { "image/*", "video/*" }) {
+            final List<Uri[]> chosen = new ArrayList<>();
+            client.onShowFileChooser(webView, chosen::add, new FileInput(true, type));
+            final int code = promptCode(activity);
+            started(activity);
+
+            answerPrompt(activity);
+
+            assertEquals(type, 1, chosen.size());
+            assertNull(type, chosen.get(0));
+            assertEquals(type, Collections.emptySet(), started(activity));
+            // The prompt is free again.
+            final Asked camera = ask(client, "https://raptcards.com/", VIDEO);
+            assertNotEquals(type, code, promptCode(activity));
+            answerPrompt(activity, PackageManager.PERMISSION_DENIED);
+            assertEquals(type, 1, camera.answers);
+        }
+    }
+
+    @Test
+    public void aGrantThatShowsBeforeAndroidsReplyServesNobodyElse() {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebView webView = activity.getBridge().getWebView();
+        final WebChromeClient client = webView.getWebChromeClient();
         final Asked camera = ask(client, "https://raptcards.com/", VIDEO);
+
+        // The permission already shows as held, but the prompt has not replied yet.
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.CAMERA);
+        final Asked second = ask(client, "https://raptcards.com/", VIDEO);
+        assertTrue(second.denied);
+        assertNull(second.granted);
+        final List<Uri[]> chosen = new ArrayList<>();
+        client.onShowFileChooser(webView, chosen::add, new FileInput(true, "image/*"));
+        assertEquals(1, chosen.size());
+        assertNull(chosen.get(0));
         assertEquals(0, camera.answers);
-        client.onShowFileChooser(webView, photos::add, photo);
-        shadowOf(Looper.getMainLooper()).idle();
-        assertEquals(2, photos.size());
-        assertNull(photos.get(1));
-        // Inputs that need no permission open their picker as usual, so they are not answered yet.
-        client.onShowFileChooser(webView, photos::add, new FileInput(false, "image/*"));
-        client.onShowFileChooser(webView, photos::add, new FileInput(true, "audio/*"));
-        shadowOf(Looper.getMainLooper()).idle();
-        assertEquals(2, photos.size());
-        assertEquals(0, camera.answers);
+
+        answerPrompt(activity, PackageManager.PERMISSION_GRANTED);
+
+        assertEquals(1, camera.answers);
+        assertArrayEquals(new String[] { VIDEO }, camera.granted);
+        assertArrayEquals(new String[] { VIDEO }, ask(client, "https://raptcards.com/", VIDEO).granted);
+    }
+
+    @Test
+    public void aRequestThePageCancelsIsNeverAnswered() {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebChromeClient client = activity.getBridge().getWebView().getWebChromeClient();
+
+        final Asked refused = ask(client, "https://raptcards.com/", VIDEO);
+        client.onPermissionRequestCanceled(refused);
+        // The prompt is still on screen, so nothing else is served and no second one opens.
+        final int code = promptCode(activity);
+        assertTrue(ask(client, "https://raptcards.com/", VIDEO).denied);
+        assertEquals(code, promptCode(activity));
         answerPrompt(activity, PackageManager.PERMISSION_DENIED);
+        assertEquals(0, refused.answers);
+
+        // It has closed now, so the next request gets a prompt of its own.
+        final Asked allowed = ask(client, "https://raptcards.com/", VIDEO);
+        assertEquals(0, allowed.answers);
+        client.onPermissionRequestCanceled(allowed);
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.CAMERA);
+        answerPrompt(activity, PackageManager.PERMISSION_GRANTED);
+        assertEquals(0, allowed.answers);
+        assertArrayEquals(new String[] { VIDEO }, ask(client, "https://raptcards.com/", VIDEO).granted);
+    }
+
+    @Test
+    public void aReplyToAnEarlierScreensPromptAnswersNothing() {
+        final ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup();
+        ask(controller.get().getBridge().getWebView().getWebChromeClient(), "https://raptcards.com/", VIDEO);
+        final int earlier = promptCode(controller.get());
+
+        controller.recreate();
+
+        final MainActivity activity = controller.get();
+        // Android still has the old prompt open, so it refuses the new screen's at once, with no result.
+        final Asked early = ask(activity.getBridge().getWebView().getWebChromeClient(), "https://raptcards.com/", VIDEO);
+        assertTrue(early.denied);
+        assertEquals(1, early.answers);
+        // Once Android is free of it, the new screen opens a prompt that stays up.
+        ReflectionHelpers.setField(Activity.class, activity, "mHasCurrentPermissionsRequest", false);
+        final Asked camera = ask(activity.getBridge().getWebView().getWebChromeClient(), "https://raptcards.com/", VIDEO);
+        assertNotEquals(earlier, promptCode(activity));
+
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.CAMERA);
+        activity.onRequestPermissionsResult(earlier, new String[] { Manifest.permission.CAMERA }, new int[] { PackageManager.PERMISSION_GRANTED });
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(0, camera.answers);
+
+        answerPrompt(activity, PackageManager.PERMISSION_GRANTED);
         assertEquals(1, camera.answers);
     }
 

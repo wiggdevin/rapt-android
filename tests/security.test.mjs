@@ -81,8 +81,9 @@ test("Capacitor's two always-on JavaScript interfaces are removed, under the nam
   }
 });
 
-// A Capacitor upgrade that adds a built-in plugin would hand the page something new to call.
-test("every plugin Capacitor adds by itself has an empty stand-in of the same name", () => {
+// A source check of the method that registers the built-ins. That the app holds no other plugin,
+// wherever one might be added, is checked on a real bridge in AndroidWiringTest.
+test("each plugin registerAllPlugins() names has an empty stand-in of the same name", () => {
   const bridge = read("node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java");
   const registration = bridge.match(/private void registerAllPlugins\(\) \{\n([\s\S]*?)\n    \}\n/)?.[1];
   assert.ok(registration, "Capacitor changed how it registers plugins");
@@ -92,11 +93,13 @@ test("every plugin Capacitor adds by itself has an empty stand-in of the same na
   // spelling is noticed too.
   assert.equal(registration.match(/registerPlugin\w*\(/g)?.length, builtIn.length + 2);
 
-  const stands = read("android/app/src/main/java/com/zerosum/raptcards/EmptyPlugins.java");
-  const main = read("android/app/src/main/java/com/zerosum/raptcards/MainActivity.java");
+  const code = (/** @type {string} */ path) => read(path).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+  const stands = code("android/app/src/main/java/com/zerosum/raptcards/EmptyPlugins.java");
+  const main = code("android/app/src/main/java/com/zerosum/raptcards/MainActivity.java");
   for (const name of builtIn) {
     const stand = stands.match(new RegExp(`@CapacitorPlugin\\(name = "${name}"\\)\\s+public static class (\\w+) extends Plugin \\{\\}`))?.[1];
     assert.ok(stand, `${name} has no empty stand-in`);
-    assert.ok(main.includes(`registerPlugin(EmptyPlugins.${stand}.class);`), `${stand} is not registered`);
+    // A statement of its own line, which a commented-out one is not.
+    assert.match(main, new RegExp(`^\\s*registerPlugin\\(EmptyPlugins\\.${stand}\\.class\\);$`, "m"), `${stand} is not registered`);
   }
 });
