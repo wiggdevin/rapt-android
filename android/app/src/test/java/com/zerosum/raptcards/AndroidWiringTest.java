@@ -55,6 +55,10 @@ public class AndroidWiringTest {
     }
 
     private static WebResourceRequest request(String url, boolean mainFrame) {
+        return request(url, mainFrame, Collections.emptyMap());
+    }
+
+    private static WebResourceRequest request(String url, boolean mainFrame, Map<String, String> headers) {
         return new WebResourceRequest() {
             @Override
             public Uri getUrl() {
@@ -83,7 +87,7 @@ public class AndroidWiringTest {
 
             @Override
             public Map<String, String> getRequestHeaders() {
-                return Collections.emptyMap();
+                return headers;
             }
         };
     }
@@ -224,11 +228,50 @@ public class AndroidWiringTest {
         for (String url : new String[] { fileUrl, contentUrl, httpUrl }) {
             for (boolean mainFrame : new boolean[] { false, true }) {
                 final WebResourceResponse response = webView.getWebViewClient().shouldInterceptRequest(webView, request(url, mainFrame));
-                assertNotNull(url, response);
-                assertEquals(url, 403, response.getStatusCode());
-                assertEquals(url, "", body(response));
+                assertRefused(url, response);
             }
         }
+    }
+
+    /** The headers also tell the shell's own refusal from Capacitor's, which adds others. */
+    private static void assertRefused(String url, WebResourceResponse response) throws IOException {
+        assertNotNull(url, response);
+        assertEquals(url, 403, response.getStatusCode());
+        assertEquals(url, "", body(response));
+        assertEquals(url, Collections.singletonMap("Cache-Control", "no-store"), response.getResponseHeaders());
+    }
+
+    @Test
+    public void aFrameCannotLoadAPageFromAnotherSite() throws IOException {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebView webView = activity.getBridge().getWebView();
+        for (String header : new String[] { "Upgrade-Insecure-Requests", "upgrade-insecure-requests" }) {
+            final Map<String, String> page = Collections.singletonMap(header, "1");
+            for (String url : new String[] {
+                "https://example.com/pay",
+                "https://checkout.example.com/c/pay/session",
+                "https://shop.raptcards.com/",
+                "http://raptcards.com/",
+                activity.getBridge().getErrorUrl(),
+            }) {
+                assertRefused(url, webView.getWebViewClient().shouldInterceptRequest(webView, request(url, false, page)));
+            }
+            // The site's own page in a frame, and the main frame, are left to the WebView.
+            assertNull(webView.getWebViewClient().shouldInterceptRequest(webView, request("https://raptcards.com/frame", false, page)));
+            assertNull(webView.getWebViewClient().shouldInterceptRequest(webView, request("https://example.com/", true, page)));
+        }
+    }
+
+    @Test
+    public void imagesModelsAndScriptsFromOtherHostsStillLoad() {
+        final WebView webView = launchedFromTheHomeScreen().getBridge().getWebView();
+        final Map<String, String> headers = Collections.singletonMap("Accept", "*/*");
+        for (String url : new String[] { "https://media.example.com/gift.glb", "https://media.example.com/a.jpg", "https://js.example.com/v1.js" }) {
+            assertNull(url, webView.getWebViewClient().shouldInterceptRequest(webView, request(url, false, headers)));
+            assertNull(url, webView.getWebViewClient().shouldInterceptRequest(webView, request(url, false, null)));
+        }
+        // An address with no path is not a Capacitor route.
+        assertNull(webView.getWebViewClient().shouldInterceptRequest(webView, request("about:blank", false)));
     }
 
     @Test

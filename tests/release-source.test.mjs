@@ -97,6 +97,13 @@ test("a manual run from any other ref is refused, merged or not", () => {
   }
 });
 
+test("anything but a full commit id is refused, even when git could resolve it", () => {
+  for (const sha of [merged.slice(0, 12), "main", "HEAD", ""]) {
+    assertRefused(run("push", "refs/tags/v1.2.3", sha), /not a commit id/);
+    assertRefused(run("workflow_dispatch", "refs/heads/main", sha), /not a commit id/);
+  }
+});
+
 test("other events are refused", () => {
   assertRefused(run("push", "refs/heads/main", merged), /manual run on main/);
   assertRefused(run("pull_request", "refs/tags/v1.2.3", merged), /manual run on main/);
@@ -130,7 +137,7 @@ test("signing waits for the check, builds the checked commit, and the check sees
   );
   assert.deepEqual(Object.keys(jobs), ["check", "release"]);
 
-  assert.match(jobs.check, /run: node scripts\/release-source\.mjs$/m);
+  assert.match(jobs.check, /^      - id: source\n        run: node scripts\/release-source\.mjs$/m);
   assert.match(jobs.check, /^          fetch-depth: 0$/m);
   assert.match(jobs.check, /^      commit: \$\{\{ steps\.source\.outputs\.commit \}\}$/m);
   assert.doesNotMatch(jobs.check, /environment:|secrets\.|continue-on-error|^\s+if:/m);

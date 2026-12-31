@@ -25,15 +25,15 @@ public final class NavigationPolicy {
 
     /**
      * @param mainFrame false for a navigation inside an embedded frame, which may never open
-     *     another app or show another site. The WebView does not ask about every frame load: see
-     *     "Embedded frames" in README.md
+     *     another app or show another site. The WebView does not ask here about web pages in a
+     *     frame, so {@link RaptWebViewClient} also applies {@link #isAllowedInFrame} to requests
      */
     public static Decision decide(String url, boolean mainFrame, Set<String> modelHosts) {
         if (!SiteUrl.isPlain(url)) {
             return Decision.BLOCK;
         }
         if (!mainFrame) {
-            return isFrameContent(url) ? Decision.IN_APP : Decision.BLOCK;
+            return isAllowedInFrame(url) ? Decision.IN_APP : Decision.BLOCK;
         }
         if (SiteUrl.isSite(url)) {
             return Decision.IN_APP;
@@ -60,7 +60,7 @@ public final class NavigationPolicy {
     }
 
     /** What an embedded frame may show: the site itself and the browser's own blank pages. */
-    private static boolean isFrameContent(String url) {
+    public static boolean isAllowedInFrame(String url) {
         return SiteUrl.isSite(url) || "about:blank".equals(url) || "about:srcdoc".equals(url);
     }
 }

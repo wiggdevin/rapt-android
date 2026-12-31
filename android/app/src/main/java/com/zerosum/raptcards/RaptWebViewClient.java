@@ -26,6 +26,8 @@ public class RaptWebViewClient extends BridgeWebViewClient {
         Bridge.CAPACITOR_HTTP_INTERCEPTOR_START
     };
 
+    private static final String PAGE_LOAD_HEADER = "Upgrade-Insecure-Requests";
+
     private final NavigationHandler navigation;
     private final RetryMemory retryMemory;
 
@@ -48,28 +50,59 @@ public class RaptWebViewClient extends BridgeWebViewClient {
     }
 
     /**
-     * Refuses Capacitor's internal routes. They answer on the site's own origin, so without this a
-     * script on the page could read captured photos and other app files whatever WebSettings says.
-     * The answer is a 403 and not {@code null}, which would send the local path to the site.
+     * Refuses two kinds of request:
+     *
+     * <ul>
+     *   <li>Capacitor's internal routes, from any frame. They answer on the site's own origin, so
+     *       without this a script on the page could read captured photos and other app files
+     *       whatever WebSettings says.
+     *   <li>A page from another site inside an embedded frame. The WebView never offers those to
+     *       {@link #shouldOverrideUrlLoading}, so this is the only place the app sees them.
+     * </ul>
+     *
+     * The answer is a 403 and not {@code null}, which would let the request go out.
      */
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-        final String path = request.getUrl().getPath();
+        if (isCapacitorRoute(request.getUrl().getPath()) || isForeignFramePage(request)) {
+            return new WebResourceResponse(
+                "text/plain",
+                "UTF-8",
+                403,
+                "Forbidden",
+                Collections.singletonMap("Cache-Control", "no-store"),
+                new ByteArrayInputStream(new byte[0])
+            );
+        }
+        return super.shouldInterceptRequest(view, request);
+    }
+
+    private static boolean isCapacitorRoute(String path) {
         if (path != null) {
             for (String route : CAPACITOR_ROUTES) {
                 if (path.startsWith(route)) {
-                    return new WebResourceResponse(
-                        "text/plain",
-                        "UTF-8",
-                        403,
-                        "Forbidden",
-                        Collections.singletonMap("Cache-Control", "no-store"),
-                        new ByteArrayInputStream(new byte[0])
-                    );
+                    return true;
                 }
             }
         }
-        return super.shouldInterceptRequest(view, request);
+        return false;
+    }
+
+    /**
+     * Images, scripts, models and fetches from other hosts are not pages, and stay allowed. The
+     * WebView does not say which kind a request is, but the browser itself adds this header to
+     * every page load, GET or POST, and not to those.
+     */
+    private static boolean isForeignFramePage(WebResourceRequest request) {
+        if (request.isForMainFrame() || request.getRequestHeaders() == null) {
+            return false;
+        }
+        for (String header : request.getRequestHeaders().keySet()) {
+            if (PAGE_LOAD_HEADER.equalsIgnoreCase(header)) {
+                return !NavigationPolicy.isAllowedInFrame(String.valueOf(request.getUrl()));
+            }
+        }
+        return false;
     }
 
     @Override
