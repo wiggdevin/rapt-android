@@ -1,13 +1,13 @@
 # Google Play submission drafts
 
-**DRAFT. Not approved and not ready to submit.** Nothing here has been uploaded. Devin approves each file before anyone copies it into the Play Console. No workflow reads this folder.
+**DRAFT. Not approved and not ready to submit.** Nothing here has been uploaded. The owner approves each file before anyone copies it into the Play Console. No workflow reads this folder.
 
 | File | Goes to | Status |
 |---|---|---|
-| `listing/en-US/title.txt` | Main store listing, app name (30 characters at most) | Draft for Devin |
-| `listing/en-US/short-description.txt` | Short description (80 at most) | Draft for Devin |
-| `listing/en-US/full-description.txt` | Full description (4,000 at most) | Draft for Devin |
-| `data-safety.md` | App content, Data safety | Draft for Devin, then a lawyer |
+| `listing/en-US/title.txt` | Main store listing, app name (30 characters at most) | Draft for the owner |
+| `listing/en-US/short-description.txt` | Short description (80 at most) | Draft for the owner |
+| `listing/en-US/full-description.txt` | Full description (4,000 at most) | Draft for the owner |
+| `data-safety.md` | App content, Data safety | Draft for the owner, then a lawyer |
 
 ## Submission gates
 
@@ -31,7 +31,7 @@ Remove any line that is not true on the day it is submitted.
 | "You do not need to sign up or enter any details to watch" | Still true of the site. |
 | "Browse the cards and order a printed one" | The storefront and checkout are live. |
 | "If you choose to add a photo ... it is uploaded and may be stored" | Photo personalization is live. If it is not, remove the sentence. |
-| "Scenes that open in Google Scene Viewer ..." | At least one launch card uses it. If none does, remove both sentences. |
+| "On phones with Google Scene Viewer available ..." | Confirm that a launch card uses Scene Viewer and test its actual viewing mode on compatible phones with and without ARCore. Remove the 3D claim if the launch links are AR-only. Remove both Scene Viewer sentences if no launch card uses it. |
 
 The listing does not say that camera images stay on the phone. The website's code decides that, so it can be added once the player that ships has been checked, and only about the live AR view.
 

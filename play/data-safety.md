@@ -1,6 +1,6 @@
 # Data safety answers
 
-**DRAFT. Not approved and not ready to submit.** Devin confirms the facts, then a lawyer checks the answers against the final privacy policy. The two must say the same thing.
+**DRAFT. Not approved and not ready to submit.** The owner confirms the facts, then a lawyer checks the answers against the final privacy policy. The two must say the same thing.
 
 "**Pending owner verification**" means nobody has shown evidence for an answer yet. The words after it say what evidence is needed. Do not enter a pending answer in the Play Console.
 
@@ -49,7 +49,8 @@ Classify each of these by how it is really used. None can be answered from the a
 - **Cookies and other identifiers** set by the site or its vendors.
 - **Analytics and error reporting** on the site.
 - **Payment data**: what the provider collects itself, and what it sends back to Rapt.
-- **Google Scene Viewer**: receives the model address and title when a user opens a scene in it.
+- **External browsers and apps.** Eligible external HTTPS links can pass their full URL to a browser or another installed app. Older WebViews can also hand site navigation to an external handler. Check the destinations and any card codes, order references, personal information or other identifiers included in those URLs. Assess each transfer and any applicable sharing exception.
+- **Google Scene Viewer.** When a scene opens, the viewer receives the model URL and any supplied title and supported viewing options. Verify which launch cards use it, what those values contain, which hosts receive model requests and whether any transfer counts as sharing.
 
 ## What the app itself does today
 
