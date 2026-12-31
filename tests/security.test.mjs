@@ -56,15 +56,26 @@ test("the release workflow signs only inside the protected environment", () => {
   assert.doesNotMatch(release, /run: .*\$\{\{\s*secrets\./);
 });
 
-// Drift guards for the Android-side wiring, which JVM tests cannot reach. The rules themselves are
-// covered by the decision tables in android/app/src/test.
-test("native wiring: no JavaScript-callable methods, no page-built intents, link stripped before super", () => {
-  const java = (/** @type {string} */ name) => read(`android/app/src/main/java/com/zerosum/raptcards/${name}.java`);
-  const plugin = java("RaptShellPlugin");
-  assert.doesNotMatch(plugin, /@PluginMethod/);
-  assert.doesNotMatch(plugin, /Intent\.parseUri|putExtra|return null;\s*\/\/ Not ours/);
-  const activity = java("MainActivity");
-  const order = ["takeLink(getIntent())", "registerPlugin(RaptShellPlugin.class)", "super.onCreate(savedInstanceState)", "new RaptWebChromeClient(", "setGeolocationEnabled(false)"].map((x) => activity.indexOf(x));
-  assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), `unexpected order ${order}`);
-  assert.match(activity, /takeLink\(intent\);\s*super\.onNewIntent/);
+// Behaviour is covered by the JVM tests in android/app/src/test, AndroidWiringTest included. These
+// guard what a passing run cannot show: that nothing new becomes callable, parsed or logged.
+test("native code exposes nothing to JavaScript, parses no page intent and logs no link", () => {
+  const sources = tracked.filter((f) => /^android\/app\/src\/main\/java\/.*\.java$/.test(f));
+  assert.ok(sources.length >= 12, `found only ${sources.length} sources`);
+  for (const file of sources) {
+    const code = read(file).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+    assert.doesNotMatch(code, /@PluginMethod|@JavascriptInterface|addJavascriptInterface/, `${file} is callable from the page`);
+    assert.doesNotMatch(code, /Intent\.parseUri|putExtra/, `${file} copies data into an intent`);
+    assert.doesNotMatch(code, /\bLog(ger)?\.|System\.(out|err)/, `${file} logs`);
+  }
+});
+
+test("Capacitor's two always-on JavaScript interfaces are removed, under the names it uses", () => {
+  const plugin = read("android/app/src/main/java/com/zerosum/raptcards/RaptShellPlugin.java");
+  assert.match(plugin, /webView\.removeJavascriptInterface\(name\)/);
+  const dir = "node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/plugin";
+  for (const source of ["CapacitorCookies", "CapacitorHttp"]) {
+    const names = [...read(`${dir}/${source}.java`).matchAll(/addJavascriptInterface\(this, "([^"]+)"\)/g)].map((m) => m[1]);
+    assert.equal(names.length, 1, `${source} changed how it registers`);
+    assert.ok(plugin.includes(`"${names[0]}"`), `${names[0]} is not removed`);
+  }
 });

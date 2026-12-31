@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 
+import java.util.Set;
 import org.junit.Test;
 
 public class SceneViewerLinkTest {
@@ -13,17 +14,21 @@ public class SceneViewerLinkTest {
     private static final String GOOGLE_APP = "package=com.google.android.googlequicksearchbox";
     private static final String ARCORE = "package=com.google.ar.core";
     private static final String VIEW = "action=android.intent.action.VIEW";
-    private static final String GOOD = HEAD + "#Intent;scheme=https;" + ARCORE + ";" + VIEW + ";end;";
+    static final String GOOD = HEAD + "#Intent;scheme=https;" + ARCORE + ";" + VIEW + ";end;";
+
+    private static SceneViewerLink parse(String raw) {
+        return SceneViewerLink.parse(raw, ModelHosts.DEFAULT);
+    }
 
     private static void rejected(String... raws) {
         for (String raw : raws) {
-            assertNull(String.valueOf(raw), SceneViewerLink.parse(raw));
+            assertNull(String.valueOf(raw), parse(raw));
         }
     }
 
     @Test
     public void parsesTheLinkTheWebPlayerEmits() {
-        final SceneViewerLink link = SceneViewerLink.parse(GOOD);
+        final SceneViewerLink link = parse(GOOD);
         assertNotNull(link);
         assertEquals("https://arvr.google.com/scene-viewer/1.2?mode=ar_only&" + FILE, link.dataUrl);
         assertEquals("com.google.ar.core", link.targetPackage);
@@ -32,17 +37,17 @@ public class SceneViewerLinkTest {
 
     @Test
     public void acceptsBothGooglePackagesAndVersionForms() {
-        assertEquals("com.google.android.googlequicksearchbox", SceneViewerLink.parse(HEAD + "#Intent;scheme=https;" + GOOGLE_APP + ";end;").targetPackage);
-        assertNotNull(SceneViewerLink.parse(HEAD + "#Intent;scheme=https;" + ARCORE + ";end"));
-        assertNotNull(SceneViewerLink.parse(HEAD.replace("/1.2", "/1.0") + "#Intent;scheme=https;" + ARCORE + ";end;"));
-        assertNotNull(SceneViewerLink.parse(HEAD.replace("/1.2", "") + "#Intent;scheme=https;" + ARCORE + ";end;"));
-        assertNotNull(SceneViewerLink.parse(HEAD + "#Intent;scheme=https;" + ARCORE + ";category=android.intent.category.BROWSABLE;end;"));
+        assertEquals("com.google.android.googlequicksearchbox", parse(HEAD + "#Intent;scheme=https;" + GOOGLE_APP + ";end;").targetPackage);
+        assertNotNull(parse(HEAD + "#Intent;scheme=https;" + ARCORE + ";end"));
+        assertNotNull(parse(HEAD.replace("/1.2", "/1.0") + "#Intent;scheme=https;" + ARCORE + ";end;"));
+        assertNotNull(parse(HEAD.replace("/1.2", "") + "#Intent;scheme=https;" + ARCORE + ";end;"));
+        assertNotNull(parse(HEAD + "#Intent;scheme=https;" + ARCORE + ";category=android.intent.category.BROWSABLE;end;"));
     }
 
     @Test
     public void keepsOnlyAFallbackOnTheRaptSite() {
         final String base = HEAD + "#Intent;scheme=https;" + ARCORE + ";S.browser_fallback_url=";
-        assertEquals("https://raptcards.com/c/abc", SceneViewerLink.parse(base + "https%3A%2F%2Fraptcards.com%2Fc%2Fabc;end;").fallbackUrl);
+        assertEquals("https://raptcards.com/c/abc", parse(base + "https%3A%2F%2Fraptcards.com%2Fc%2Fabc;end;").fallbackUrl);
         for (String fallback : new String[] {
             "https%3A%2F%2Fevil.example%2F",
             "https%3A%2F%2Fcdn.raptcards.com%2F",
@@ -54,7 +59,7 @@ public class SceneViewerLinkTest {
             "%zz",
             "",
         }) {
-            final SceneViewerLink link = SceneViewerLink.parse(base + fallback + ";end;");
+            final SceneViewerLink link = parse(base + fallback + ";end;");
             assertNotNull(fallback, link);
             assertNull(fallback, link.fallbackUrl);
         }
@@ -72,7 +77,8 @@ public class SceneViewerLinkTest {
             GOOD.replace("intent://", "Intent://"),
             GOOD.replace("intent://", "intent:"),
             GOOD.replace("intent://", "https://"),
-            GOOD + "#x",
+            // A second '#' in a field that is otherwise valid.
+            GOOD.replace(";end;", ";S.browser_fallback_url=https://raptcards.com/a#b;end;"),
             GOOD.replace(";end;", ";"),
             GOOD.replace(";end;", ";end;x"),
             "",
@@ -171,6 +177,23 @@ public class SceneViewerLinkTest {
             "file=https%3A%2F%2Fraptcards.com%40evil.example%2Fgift.glb",
             "file=http%3A%2F%2Fraptcards.com%2Fgift.glb",
             "file=https%3A%2F%2Fraptcards.com",
+            "file=https%3A%2F%2Fraptcards.com%2F",
+            "file=https%3A%2F%2Fraptcards.com%2Fgift",
+            "file=https%3A%2F%2Fraptcards.com%2Fgift.html",
+            "file=https%3A%2F%2Fraptcards.com%2F.glb",
+            "file=https%3A%2F%2Fraptcards.com%2Fc%2FSAMPLE",
+            "file=https%3A%2F%2Fraptcards.com%2Fe%2FSAMPLE",
+            "file=https%3A%2F%2Fraptcards.com%2Fc%2FSAMPLE.glb",
+            "file=https%3A%2F%2Fraptcards.com%2Fe%2FSAMPLE.glb",
+            "file=https%3A%2F%2Fraptcards.com%2FC%2FSAMPLE.glb",
+            "file=https%3A%2F%2Fraptcards.com%3A443%2Fc%2FSAMPLE.glb",
+            "file=https%3A%2F%2Fraptcards.com%2Fmodels%2F..%2Fc%2FSAMPLE.glb",
+            "file=https%3A%2F%2Fraptcards.com%2F.%2Fc%2FSAMPLE.glb",
+            "file=https%3A%2F%2Fraptcards.com%2F%2Fc%2FSAMPLE.glb",
+            "file=https%3A%2F%2Fraptcards.com%2F%2563%2FSAMPLE.glb",
+            "file=https%3A%2F%2Fraptcards.com%2Fm.glb%3Fx%3D1.glb",
+            "file=https%3A%2F%2Fraptcards.com%2Fm.glb%23x.glb",
+            "file=https%3A%2F%2Fraptcards.com%3A8443%2Fm.glb",
             "file=content%3A%2F%2Fcom.evil%2Fx",
             "file=file%3A%2F%2F%2Fdata%2Fx",
             "file=%2Fmodels%2Fgift.glb",
@@ -188,6 +211,73 @@ public class SceneViewerLinkTest {
 
     @Test
     public void rejectsNonPrintableInput() {
-        rejected(GOOD.replace("ar_only", "ar only"), GOOD.replace("ar_only", "ar\nonly"), GOOD.replace("ar_only", "ar\u202eonly"), GOOD.replace("ar_only", "ar\\only"), GOOD + "x".repeat(9000));
+        rejected(GOOD.replace("ar_only", "ar only"), GOOD.replace("ar_only", "ar\nonly"), GOOD.replace("ar_only", "ar\u202eonly"), GOOD.replace("ar_only", "ar\\only"));
+    }
+
+    @Test
+    public void lengthLimitIsExact() {
+        final String head = GOOD.substring(0, GOOD.length() - "end;".length()) + "S.browser_fallback_url=";
+        final String tail = ";end;";
+        final int room = SceneViewerLink.MAX_LENGTH - head.length() - tail.length();
+        assertNotNull(parse(head + "a".repeat(room) + tail));
+        rejected(head + "a".repeat(room + 1) + tail);
+    }
+
+    @Test
+    public void rebuildsTheQueryFromParsedValues() {
+        final String link = GOOD.replace("mode=ar_only&" + FILE, "title=Caf%C3%A9%20%26%20gift&resizable=false&enable_vertical_placement=true&mode=ar%5Fpreferred&file=https://raptcards.com:443/models/a+1.glb");
+        // The '&' in the title is encoded again, so it cannot start a new pair.
+        assertEquals(
+            "https://arvr.google.com/scene-viewer/1.2?title=Caf%C3%A9%20%26%20gift&resizable=false&enable_vertical_placement=true&mode=ar_preferred&file=https%3A%2F%2Fraptcards.com%2Fmodels%2Fa%2B1.glb",
+            parse(link).dataUrl
+        );
+    }
+
+    @Test
+    public void refusesEveryOtherQueryPair() {
+        for (String pair : new String[] {
+            "link=https%3A%2F%2Fevil.example%2Fphish",
+            "link=https%3A%2F%2Fraptcards.com%2Fc%2FSAMPLE",
+            "sound=https%3A%2F%2Fevil.example%2Ftrack.mp3",
+            "%66ile=https%3A%2F%2Fevil.example%2Fm.glb",
+            "fil%65=https%3A%2F%2Fraptcards.com%2Fm.glb",
+            "FILE=https%3A%2F%2Fraptcards.com%2Fm.glb",
+            "File=https%3A%2F%2Fraptcards.com%2Fm.glb",
+            "MODE=ar_only",
+            "mode=ar_only",
+            "disable_occlusion=true",
+            "unknown=1",
+            "=1",
+            "title",
+            "title=",
+            "title=https%3A%2F%2Fraptcards.com%2Fc%2FSAMPLE",
+            "title=raptcards.com%2Fc%2FSAMPLE",
+            "title=a%0Ab",
+            "title=a%E2%80%AEb",
+            "title=%FF",
+            "title=%C0%AF",
+            "title=%4",
+            "title=" + "a".repeat(81),
+            "resizable=1",
+            "resizable=TRUE",
+            "enable_vertical_placement=",
+            "",
+        }) {
+            rejected(GOOD.replace(FILE, FILE + "&" + pair));
+        }
+        rejected(GOOD.replace("mode=ar_only", "mode=evil"), GOOD.replace("mode=ar_only&", "&"));
+    }
+
+    @Test
+    public void modelHostsAreTheExactConfiguredList() {
+        final String media = "file=https%3A%2F%2Fmedia.example.com%2Fm.glb";
+        assertNull(parse(GOOD.replace(FILE, media)));
+        final Set<String> hosts = ModelHosts.with("media.example.com");
+        assertNotNull(SceneViewerLink.parse(GOOD, hosts));
+        assertNotNull(SceneViewerLink.parse(GOOD.replace(FILE, media), hosts));
+        for (String host : new String[] { "x.media.example.com", "xmedia.example.com", "media.example.com.evil.example", "example.com" }) {
+            assertNull(host, SceneViewerLink.parse(GOOD.replace(FILE, media.replace("media.example.com", host)), hosts));
+        }
+        assertNull(SceneViewerLink.parse(GOOD.replace(FILE, "file=https%3A%2F%2Fmedia.example.com%2Fc%2FSAMPLE.glb"), hosts));
     }
 }

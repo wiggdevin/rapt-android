@@ -35,8 +35,17 @@ test("release signing reads only environment variables", () => {
   assert.doesNotMatch(appGradle, /debuggable\s+true/);
 });
 
+test("the media host for 3D models is one exact name from the build environment", () => {
+  assert.match(appGradle, /System\.getenv\('RAPT_MEDIA_HOST'\) \?: ''/);
+  assert.match(appGradle, /throw new GradleException\('RAPT_MEDIA_HOST/);
+  assert.match(read(".github/workflows/android-release.yml"), /RAPT_MEDIA_HOST: \$\{\{ vars\.RAPT_MEDIA_HOST \}\}/);
+});
+
 test("the Gradle wrapper downloads only from services.gradle.org with validation on", () => {
   const wrapper = read("android/gradle/wrapper/gradle-wrapper.properties");
   assert.match(wrapper, /^distributionUrl=https\\:\/\/services\.gradle\.org\/distributions\/gradle-[\d.]+-(all|bin)\.zip$/m);
   assert.match(wrapper, /^validateDistributionUrl=true$/m);
+  // Published by Gradle beside gradle-8.11.1-all.zip. Change it together with the URL.
+  assert.match(wrapper, /gradle-8\.11\.1-all\.zip$/m);
+  assert.match(wrapper, /^distributionSha256Sum=89d4e70e4e84e2d2dfbb63e4daa53e21b25017cc70c37e4eea31ee51fb15098a$/m);
 });

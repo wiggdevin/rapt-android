@@ -31,10 +31,19 @@ public class MainActivity extends BridgeActivity {
         if (bridge == null || bridge.getWebView() == null) {
             return;
         }
+        final RetryMemory retryMemory = new RetryMemory(bridge.getErrorUrl());
+        final NavigationHandler navigation = new NavigationHandler(
+            new ShellActions(this, bridge.getWebView()),
+            retryMemory,
+            ModelHosts.with(BuildConfig.MEDIA_HOST),
+            bridge.isMinimumWebViewInstalled()
+        );
+        // Attached once the bridge exists. WebView callbacks arrive on this same thread, so none
+        // can run before these are in place.
+        bridge.setWebViewClient(new RaptWebViewClient(bridge, navigation, retryMemory));
         bridge.getWebView().setWebChromeClient(new RaptWebChromeClient(bridge));
-        bridge.getWebView().getSettings().setGeolocationEnabled(false);
         if (launchLink != null && config == null) {
-            bridge.getWebView().loadUrl(launchLink);
+            openCard(launchLink);
         }
     }
 
@@ -42,7 +51,14 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         final String link = takeLink(intent);
         super.onNewIntent(intent);
-        if (link != null && bridge != null && bridge.getWebView() != null) {
+        if (link != null) {
+            openCard(link);
+        }
+    }
+
+    private void openCard(String link) {
+        // On a WebView below the minimum, Capacitor keeps the bundled error page up instead.
+        if (bridge != null && bridge.getWebView() != null && bridge.isMinimumWebViewInstalled()) {
             bridge.getWebView().loadUrl(link);
         }
     }

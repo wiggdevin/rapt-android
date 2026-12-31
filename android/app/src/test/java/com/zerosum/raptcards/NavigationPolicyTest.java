@@ -9,7 +9,7 @@ public class NavigationPolicyTest {
 
     private static void decides(Decision expected, String... urls) {
         for (String url : urls) {
-            assertEquals(String.valueOf(url), expected, NavigationPolicy.decide(url));
+            assertEquals(String.valueOf(url), expected, NavigationPolicy.decide(url, true, ModelHosts.DEFAULT));
         }
     }
 
@@ -67,11 +67,49 @@ public class NavigationPolicyTest {
             "https:///nohost",
             "https://",
             "https://exa mple.com/",
+            "https://example.com/a\\b",
+            "https://example.com/\t",
+            "https://example.com/\u007f",
+            "https://example.com:/",
+            "https://example.com:0/",
+            "https://example.com:65536/",
+            "https://example.com:99999/",
+            "https://[fe80::1%25eth0]/",
             "https://example.com/\n",
             "https://ex\u0430mple.com/",
             "HTTPS://example.com/",
             "",
             null
         );
+    }
+
+    @Test
+    public void lengthLimitIsExact() {
+        final String base = "https://example.com/";
+        decides(Decision.BROWSER, base + "a".repeat(4096 - base.length()));
+        decides(Decision.BLOCK, base + "a".repeat(4097 - base.length()));
+        decides(Decision.BROWSER, "https://example.com:65535/");
+    }
+
+    @Test
+    public void embeddedFramesNeverOpenAnotherApp() {
+        for (String url : new String[] { "https://raptcards.com/", "https://js.example.com/frame", "about:blank", "about:srcdoc" }) {
+            assertEquals(url, Decision.IN_APP, NavigationPolicy.decide(url, false, ModelHosts.DEFAULT));
+        }
+        for (String url : new String[] {
+            SceneViewerLinkTest.GOOD,
+            "intent://evil.example/#Intent;scheme=https;end;",
+            "http://example.com/",
+            "data:text/html,x",
+            "blob:https://raptcards.com/1",
+            "javascript:alert(1)",
+            "tel:+15555550100",
+            "about:config",
+            "https://example.com/a\\b",
+            "",
+            null,
+        }) {
+            assertEquals(String.valueOf(url), Decision.BLOCK, NavigationPolicy.decide(url, false, ModelHosts.DEFAULT));
+        }
     }
 }

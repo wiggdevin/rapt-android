@@ -28,6 +28,8 @@ test("no Capacitor plugin is installed beyond the runtime", () => {
 test("release builds cannot be inspected and handle edge-to-edge", () => {
   assert.equal(config.android?.webContentsDebuggingEnabled, false);
   assert.equal(config.android?.adjustMarginsForEdgeToEdge, "auto");
+  // 83 is the first WebView that can limit the native bridge to one origin.
+  assert.ok((config.android?.minWebViewVersion ?? 0) >= 83);
 });
 
 test("page console output and URLs never reach Logcat", () => {
@@ -41,7 +43,7 @@ test("the bundled fallback pages exist and load nothing remote", () => {
   for (const page of ["www/index.html", "www/offline.html"]) {
     assert.ok(existsSync(`${root}${page}`), `${page} is missing`);
     const html = read(page);
-    assert.doesNotMatch(html, /<script[^>]*\ssrc=|<svg|<img|<link|<iframe|url\(|fetch\(|XMLHttpRequest|import\(/i, `${page} must be plain text, inline styles and inline script only`);
+    assert.doesNotMatch(html, /<script|<svg|<img|<link|<iframe|url\(/i, `${page} must be plain text and inline styles only`);
     assert.doesNotMatch(html, /http:\/\//, `${page} must not use cleartext links`);
   }
 });
@@ -52,7 +54,8 @@ test("the error page retries through the one link the shell intercepts", () => {
   assert.deepEqual(hrefs, ["https://raptcards.com/"]);
   const memory = read("android/app/src/main/java/com/zerosum/raptcards/RetryMemory.java");
   assert.match(memory, /RETRY_LINK = SiteUrl\.ORIGIN \+ "\/"/);
-  assert.match(html, /navigator\.onLine/);
+  // The page cannot know why the load failed, so it must not name a cause.
+  assert.doesNotMatch(html, /offline|our side|no longer valid|onLine/i);
 });
 
 test("package scripts cover the gate run before every upload", () => {

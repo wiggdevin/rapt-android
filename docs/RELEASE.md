@@ -10,7 +10,11 @@ These steps need the Google Play developer account and repository admin rights. 
 
 1. Create the app with package name `com.zerosum.raptcards` and enrol in Play App Signing (the default).
 2. Upload the store listing icon from `resources/play-store-icon-512.png`.
-3. Fill in the Data safety form for the whole experience, not only the wrapper. The app loads the `raptcards.com` storefront, so the declaration must cover everything the site collects through it: account details (name, email), order and delivery details, purchase history and payment information handled by the payment processor, plus any analytics or diagnostics the site runs. Take the list from the site's privacy policy and link that policy in the listing. The native shell adds nothing of its own: it has no analytics, stores no account data, and uses the camera only for the live AR view on the device.
+3. Fill in the Data safety form for the whole experience, not only the wrapper. The app loads the `raptcards.com` storefront, so the declaration must cover everything the site collects through it. Take the list from the live site and its privacy policy, and keep these apart:
+   - **Live AR frames.** The page reads the camera to find the card. The shell does not store or send these frames; what the page does with them must be confirmed against the player that ships.
+   - **Photos chosen or taken for a personalized card.** A file input in the page opens the system photo picker or the camera app. A photo taken this way is saved as a JPEG in the app's private `Pictures` folder and handed to the page, which can upload it. The shell does not delete that file; uninstalling the app does. Uploaded photos are collected data.
+   - **Order and account data.** Name, email, delivery address, purchase history, and anything else the site asks for.
+   - **Native code.** No analytics, no crash reporting, no advertising ID, no location, no microphone.
 4. The first bundle for a new app must be uploaded by hand in the Play Console. After that the workflow can upload.
 
 ### 2. Upload key
@@ -45,6 +49,8 @@ Create the environment `play-release` (Settings, Environments) with required rev
 
 Optional environment variable `RAPT_VERSION_CODE_OFFSET` is added to the workflow run number to form `versionCode`. Leave it unset unless the version code must jump.
 
+Optional environment variable `RAPT_MEDIA_HOST` is the one extra host 3D models may be loaded from, as an exact lowercase host name. Unset means `raptcards.com` alone. The build fails on a scheme, port, path, list or wildcard.
+
 ### 4. App Links verification
 
 Android only opens `https://raptcards.com/c/*` and `/e/*` in the app after it verifies the site. The site must serve `https://raptcards.com/.well-known/assetlinks.json` with HTTP 200, `Content-Type: application/json` and no redirect.
@@ -59,6 +65,8 @@ Android only opens `https://raptcards.com/c/*` and `/e/*` in the app after it ve
    Add the upload key fingerprint as a second argument if builds installed outside Play should verify too.
 3. Publish it from the site repository (`ar-cards/site`, the `raptcards.com` deployment). That change belongs to the site owner, not this repository.
 4. Check on a device: `adb shell pm get-app-links com.zerosum.raptcards` should show `raptcards.com: verified`.
+
+**Submission gate.** Checkout runs in the browser and returns the buyer through an App Link, so do not submit the app until this file is live and verified.
 
 Until this file is live, links still open in the browser and the app works when opened from the launcher.
 
@@ -81,7 +89,11 @@ Do not use **Re-run jobs** on a release run. A re-run keeps the same run number 
 - Scan a printed card with the system camera: same.
 - Open a card and allow the camera when asked. Deny it once and confirm the page still works.
 - Tap the AR button: Scene Viewer should open, and return to the app on back.
-- Turn on aeroplane mode and open the app: the offline page appears with a retry link.
+- Turn on aeroplane mode and open a card link: the error page appears. Turn it off and tap "Try again": the same card opens.
+
+## Dependency advisories
+
+`npm audit` reported high-severity advisories in `tar` 7, used by `@capacitor/cli`. It was not reachable with untrusted input: the CLI only unpacks two templates shipped inside its own lockfile-pinned package, on a developer machine or in CI, and `tar` is not in the app. `package.json` still overrides it to the patched version 8. Drop the override when the CLI asks for `tar` 8 itself.
 
 ## Rollback
 

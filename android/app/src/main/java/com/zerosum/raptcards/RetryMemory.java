@@ -19,7 +19,7 @@ public final class RetryMemory {
         this.errorPageUrl = errorPageUrl;
     }
 
-    /** Call for every page the WebView starts loading. */
+    /** Call for every page the main frame starts or fails to load. */
     public void onPageStarted(String url) {
         if (url == null || isErrorPage(url)) {
             // Showing the error page must not forget where the user was going.

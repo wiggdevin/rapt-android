@@ -71,4 +71,14 @@ public class RetryMemoryTest {
         assertFalse(memory.isErrorPage(CARD));
         assertNull(memory.retryTarget(CARD, RetryMemory.RETRY_LINK));
     }
+
+    @Test
+    public void theLatestCardWins() {
+        RetryMemory memory = new RetryMemory(ERROR);
+        memory.onPageStarted(CARD);
+        memory.onPageStarted("https://raptcards.com/c/second");
+        memory.onPageStarted(null);
+        memory.onPageStarted(ERROR + "#top");
+        assertEquals("https://raptcards.com/c/second", memory.retryTarget(ERROR + "#top", RetryMemory.RETRY_LINK));
+    }
 }

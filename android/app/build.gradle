@@ -11,6 +11,11 @@ def raptVersionCode = (System.getenv('RAPT_VERSION_CODE') ?: '1') as Integer
 // upload keystore to a temp file and exports these variables. This repository is public: no
 // keystore or password is ever committed, and a build without them stays unsigned.
 def raptKeystoreFile = System.getenv('RAPT_UPLOAD_KEYSTORE_FILE')
+// The one extra host 3D models may come from (see ModelHosts.java). Empty means the site alone.
+def raptMediaHost = System.getenv('RAPT_MEDIA_HOST') ?: ''
+if (raptMediaHost && !(raptMediaHost ==~ /(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}/)) {
+    throw new GradleException('RAPT_MEDIA_HOST must be one lowercase host name, without scheme, port, path or wildcard')
+}
 def hasReleaseSigning = raptKeystoreFile != null && !raptKeystoreFile.isEmpty() && file(raptKeystoreFile).exists()
 
 android {
@@ -22,12 +27,20 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode raptVersionCode
         versionName raptVersionName
+        buildConfigField "String", "MEDIA_HOST", "\"${raptMediaHost}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    testOptions {
+        // Robolectric tests read the merged manifest and resources.
+        unitTests.includeAndroidResources = true
     }
     signingConfigs {
         release {
@@ -68,6 +81,7 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
+    testImplementation "org.robolectric:robolectric:$robolectricVersion"
     implementation project(':capacitor-cordova-android-plugins')
 }
 

@@ -17,6 +17,8 @@ public class SiteUrlTest {
             "https://raptcards.com#top",
             "https://raptcards.com:443/",
             "https://raptcards.com:443",
+            "https://raptcards.com/!~",
+            "https://raptcards.com/" + "a".repeat(4096 - "https://raptcards.com/".length()),
         }) {
             assertTrue(url, SiteUrl.isSite(url));
         }
@@ -45,6 +47,12 @@ public class SiteUrlTest {
             "https://RAPTCARDS.com/",
             "HTTPS://raptcards.com/",
             "https://raptcards.com/a b",
+            "https://raptcards.com/a\\b",
+            "https://raptcards.com/?q=a\\b",
+            "https://raptcards.com/\t",
+            "https://raptcards.com/\u007f",
+            "https://raptcards.com/\u0000",
+            "https://raptcards.com/" + "a".repeat(4097 - "https://raptcards.com/".length()),
             "https://raptcards.com/\n",
             "https://raptcards.com/caf\u00e9",
             " https://raptcards.com/",
@@ -65,6 +73,7 @@ public class SiteUrlTest {
             "http://raptcards.com",
             "https://www.raptcards.com",
             "https://.raptcards.com",
+            "https://raptcards.com:443",
             "https://raptcards.com:8443",
             "https://raptcards.com.evil.example",
             "https://evil.example",

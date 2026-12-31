@@ -23,6 +23,9 @@ const config: CapacitorConfig = {
     allowMixedContent: false,
     captureInput: true,
     webContentsDebuggingEnabled: false,
+    // Older WebViews cannot limit the native bridge to one origin. Below this the shell shows the
+    // bundled error page and opens the site in the browser.
+    minWebViewVersion: 83,
     // targetSdk 36 always draws edge to edge; keep the page clear of the system bars and cut-outs.
     adjustMarginsForEdgeToEdge: "auto",
   },

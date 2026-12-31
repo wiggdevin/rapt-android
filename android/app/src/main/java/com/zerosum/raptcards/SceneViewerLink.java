@@ -1,12 +1,12 @@
 package com.zerosum.raptcards;
 
-import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.URLDecoder;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -16,8 +16,8 @@ import java.util.regex.Pattern;
  * <p>Android WebView has no WebXR, so the web player's AR button falls back to
  * {@code intent://arvr.google.com/scene-viewer/...#Intent;...;end;}. The page's text is parsed here
  * in pure Java and never handed to {@code Intent.parseUri}. The shell then builds a brand-new
- * intent from the three validated values below, so nothing else the page wrote (extras, flags,
- * type, component, selector) can reach {@code startActivity}.
+ * intent from the validated values below, so nothing else the page wrote (extras, flags, type,
+ * component, selector, or an unknown query parameter) can reach {@code startActivity}.
  */
 public final class SceneViewerLink {
 
@@ -28,8 +28,19 @@ public final class SceneViewerLink {
 
     static final Set<String> PACKAGES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList("com.google.android.googlequicksearchbox", "com.google.ar.core")));
 
-    /** Hosts a 3D model may be served from. */
-    static final Set<String> MODEL_FILE_HOSTS = Collections.singleton(SiteUrl.HOST);
+    /** Longest link considered. */
+    static final int MAX_LENGTH = 8192;
+
+    private static final Set<String> MODES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList("3d_preferred", "3d_only", "ar_preferred", "ar_only")));
+
+    /** Letters, digits, spaces and light punctuation: no slash or colon, so a title cannot carry a link. */
+    private static final Pattern TITLE = Pattern.compile("^[\\p{L}\\p{M}\\p{N} .,!?'&()-]{1,80}$");
+
+    /** Plain path segments ending in a model file name. No escapes, dot segments, query or fragment. */
+    private static final Pattern MODEL_PATH = Pattern.compile("^(?:/[A-Za-z0-9_+~-][A-Za-z0-9._+~-]*)+\\.(?:glb|gltf)$");
+
+    /** Card and entitlement links, in any letter case. These must never leave the app. */
+    private static final Pattern CARD_PATH = Pattern.compile("^/[ceCE]/.*$");
 
     /** Clean {@code https://arvr.google.com/scene-viewer...} URL to open. */
     public final String dataUrl;
@@ -47,8 +58,8 @@ public final class SceneViewerLink {
     }
 
     /** @return the validated link, or {@code null} when the text is anything else. */
-    public static SceneViewerLink parse(String raw) {
-        if (!SiteUrl.isPlain(raw) || raw.length() > 8192 || !raw.startsWith(PREFIX)) {
+    public static SceneViewerLink parse(String raw, Set<String> modelHosts) {
+        if (!SiteUrl.isPlain(raw) || raw.length() > MAX_LENGTH || !raw.startsWith(PREFIX)) {
             return null;
         }
         final int marker = raw.indexOf(MARKER);
@@ -97,7 +108,7 @@ public final class SceneViewerLink {
                     }
                     break;
                 case "S.browser_fallback_url":
-                    fallback = decode(value);
+                    fallback = PercentCoding.decode(value);
                     break;
                 default:
                     // component, SEL, type, launchFlags, any other extra: refuse the whole link.
@@ -121,39 +132,69 @@ public final class SceneViewerLink {
         if (query == null || data.getRawFragment() != null) {
             return null;
         }
-        String file = null;
-        for (String pair : query.split("&")) {
-            if (pair.startsWith("file=")) {
-                if (file != null) {
-                    return null;
-                }
-                file = decode(pair.substring("file=".length()));
-            }
-        }
-        if (!isAllowedModelFile(file)) {
+        final String cleanQuery = rebuildQuery(query, modelHosts);
+        if (cleanQuery == null) {
             return null;
         }
-        return new SceneViewerLink("https://" + HOST + data.getRawPath() + "?" + query, targetPackage, SiteUrl.isSite(fallback) ? fallback : null);
+        return new SceneViewerLink("https://" + HOST + data.getRawPath() + "?" + cleanQuery, targetPackage, SiteUrl.isSite(fallback) ? fallback : null);
     }
 
-    static boolean isAllowedModelFile(String url) {
-        if (!SiteUrl.isPlain(url)) {
-            return false;
+    /**
+     * Parses every pair and writes a new query from the parsed values. One unknown, repeated,
+     * encoded or differently cased key, or one bad value, refuses the whole link.
+     */
+    private static String rebuildQuery(String query, Set<String> modelHosts) {
+        final Map<String, String> values = new LinkedHashMap<>();
+        for (String pair : query.split("&", -1)) {
+            final int eq = pair.indexOf('=');
+            if (eq <= 0) {
+                return null;
+            }
+            final String key = pair.substring(0, eq);
+            final String value = PercentCoding.decode(pair.substring(eq + 1));
+            final String clean = value == null ? null : cleanValue(key, value, modelHosts);
+            if (clean == null || values.put(key, clean) != null) {
+                return null;
+            }
         }
-        for (String host : MODEL_FILE_HOSTS) {
+        if (!values.containsKey("file")) {
+            return null;
+        }
+        final StringBuilder out = new StringBuilder();
+        for (Map.Entry<String, String> entry : values.entrySet()) {
+            out.append(out.length() == 0 ? "" : "&").append(entry.getKey()).append('=').append(PercentCoding.encode(entry.getValue()));
+        }
+        return out.toString();
+    }
+
+    private static String cleanValue(String key, String value, Set<String> modelHosts) {
+        switch (key) {
+            case "file":
+                return cleanModelFile(value, modelHosts);
+            case "mode":
+                return MODES.contains(value) ? value : null;
+            case "resizable":
+            case "enable_vertical_placement":
+                return "true".equals(value) || "false".equals(value) ? value : null;
+            case "title":
+                return TITLE.matcher(value).matches() ? value : null;
+            default:
+                // link, sound and anything else would hand another URL to the viewer.
+                return null;
+        }
+    }
+
+    /** @return the model URL without a default port, or {@code null} when it is not allowed. */
+    static String cleanModelFile(String url, Set<String> modelHosts) {
+        for (String host : modelHosts) {
             final String origin = "https://" + host;
-            if (url.startsWith(origin + "/") || url.startsWith(origin + ":443/")) {
-                return true;
+            for (String prefix : new String[] { origin + "/", origin + ":443/" }) {
+                if (url.startsWith(prefix)) {
+                    final String path = url.substring(prefix.length() - 1);
+                    return MODEL_PATH.matcher(path).matches() && !CARD_PATH.matcher(path).matches() ? origin + path : null;
+                }
             }
         }
-        return false;
-    }
-
-    private static String decode(String value) {
-        try {
-            return URLDecoder.decode(value, "UTF-8");
-        } catch (IllegalArgumentException | UnsupportedEncodingException e) {
-            return null;
-        }
+        return null;
     }
 }

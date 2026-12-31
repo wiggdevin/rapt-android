@@ -2,6 +2,7 @@ package com.zerosum.raptcards;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.Set;
 
 /**
  * What the shell does with a navigation the page asks for (a link tap, a script redirect or a
@@ -10,7 +11,7 @@ import java.net.URISyntaxException;
 public final class NavigationPolicy {
 
     public enum Decision {
-        /** A page on the Rapt site: load it in the WebView. */
+        /** A page on the Rapt site, or https content of an embedded frame: load it in place. */
         IN_APP,
         /** Another https site: hand it to the device browser. */
         BROWSER,
@@ -22,15 +23,22 @@ public final class NavigationPolicy {
 
     private NavigationPolicy() {}
 
-    public static Decision decide(String url) {
+    /**
+     * @param mainFrame false for a navigation inside an embedded frame, which may never open
+     *     another app
+     */
+    public static Decision decide(String url, boolean mainFrame, Set<String> modelHosts) {
         if (!SiteUrl.isPlain(url)) {
             return Decision.BLOCK;
+        }
+        if (!mainFrame) {
+            return isFrameContent(url) ? Decision.IN_APP : Decision.BLOCK;
         }
         if (SiteUrl.isSite(url)) {
             return Decision.IN_APP;
         }
         if (url.startsWith(SceneViewerLink.PREFIX)) {
-            return SceneViewerLink.parse(url) != null ? Decision.SCENE_VIEWER : Decision.BLOCK;
+            return SceneViewerLink.parse(url, modelHosts) != null ? Decision.SCENE_VIEWER : Decision.BLOCK;
         }
         if (!url.startsWith("https://") || url.length() > 4096) {
             return Decision.BLOCK;
@@ -40,9 +48,18 @@ public final class NavigationPolicy {
             if (uri.getHost() == null || uri.getHost().isEmpty() || uri.getRawUserInfo() != null) {
                 return Decision.BLOCK;
             }
+            // Forms java.net.URI accepts but the browser's URL parser refuses.
+            if (uri.getHost().indexOf('%') >= 0 || uri.getPort() == 0 || uri.getPort() > 65535 || uri.getRawAuthority().endsWith(":")) {
+                return Decision.BLOCK;
+            }
         } catch (URISyntaxException e) {
             return Decision.BLOCK;
         }
         return Decision.BROWSER;
+    }
+
+    /** What an embedded frame may load in place: https content and the browser's own blank pages. */
+    private static boolean isFrameContent(String url) {
+        return url.startsWith("https://") || "about:blank".equals(url) || "about:srcdoc".equals(url);
     }
 }

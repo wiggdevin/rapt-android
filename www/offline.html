@@ -7,29 +7,10 @@
 </head>
 <body style="background:#ffffff;color:#080c14;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;">
   <main style="text-align:center;padding:24px;max-width:28rem;">
-    <h1 id="title">This page did not load</h1>
-    <p id="detail">Check your internet connection, then try again.</p>
+    <h1>This page did not load</h1>
+    <p>Check your internet connection, then try again. If this keeps happening, update Android System WebView in Google Play, or try again later.</p>
     <!-- The shell intercepts this exact link and reopens the page that failed (for example your card). -->
     <p><a href="https://raptcards.com/" style="color:#c62828;font-weight:600;">Try again</a></p>
   </main>
-  <script>
-    // Capacitor shows this page for a lost connection and for a server error. Say which.
-    (function () {
-      var title = document.getElementById("title");
-      var detail = document.getElementById("detail");
-      function render() {
-        if (navigator.onLine === false) {
-          title.textContent = "You are offline";
-          detail.textContent = "Rapt cARds needs an internet connection to open your card. Reconnect, then try again.";
-        } else {
-          title.textContent = "This page did not load";
-          detail.textContent = "You are connected, so the problem is on our side or the link is no longer valid. Try again in a moment.";
-        }
-      }
-      render();
-      window.addEventListener("online", render);
-      window.addEventListener("offline", render);
-    })();
-  </script>
 </body>
 </html>
