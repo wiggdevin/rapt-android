@@ -20,17 +20,19 @@ Rapt cARds for Android: a thin Capacitor 7 shell around `https://raptcards.com`.
 
 ### Embedded frames
 
-An embedded frame may show the site itself, `about:blank` and `about:srcdoc`. No other host is allowed, and a payment page never belongs in a frame. Two hooks in `RaptWebViewClient.java` apply the rule:
+An embedded frame may show the site itself, `about:blank` and `about:srcdoc`. No other host is allowed, and a payment page never belongs in a frame. Two hooks in `RaptWebViewClient.java` apply the rule. This is what they see on the Android 14 emulator, WebView 113.0.5672.136 (31 December 2026):
 
 | What happens in a frame | Which hook sees it | Result |
 |---|---|---|
-| An `https:` page is loaded, by GET or POST | `shouldInterceptRequest` | Another host gets an empty 403. The site's own pages load. |
-| An `intent:`, `tel:` or other non-web link | `shouldOverrideUrlLoading` | Refused. |
-| A link aimed at the whole page (`_top` or `_blank`) | `shouldOverrideUrlLoading`, as a main-frame load | The main-frame rules apply, so it can open the browser or Scene Viewer. |
-| The server of an allowed page redirects the frame to another host | Neither | **Not stopped by the app.** The site's own `frame-src` policy is the control. |
+| A page from another host: `iframe`, `object`, `embed`, nested, opened by script or by a form sent with POST | `shouldInterceptRequest` | An empty 403. The page does not run. |
+| A page from the site | `shouldInterceptRequest` | It loads. |
+| An image, stylesheet, script, fetch or 3D model, from any host | `shouldInterceptRequest` | It loads. |
 | `about:blank`, `about:srcdoc` | Neither | They load. |
+| The frame sends itself to `tel:`, `intent:` or a Scene Viewer link | `shouldOverrideUrlLoading` | Refused. |
+| A tapped link aimed at the whole page (`_top` or `_blank`) | `shouldOverrideUrlLoading`, as a main-frame load | The main-frame rules apply: another site opens in the browser. |
+| The server of an allowed page redirects the frame to another host | Neither sees the second address | **It loads.** Only the site's own `frame-src` policy stops this. |
 
-`shouldInterceptRequest` also sees images, scripts, fetches and 3D models, which may come from other hosts. It tells a page load apart by the `Upgrade-Insecure-Requests` header, which the browser adds to page loads only. If a WebView did not report that header, the app would not stop the frame, and `frame-src` would be the only control.
+`shouldInterceptRequest` tells a page from a file by the `Upgrade-Insecure-Requests` header. This WebView reported it on every page in a frame and on none of the files. Phones run newer WebViews, which have not been tested. If one did not report the header, the app would not refuse the frame, so the site needs its `frame-src` policy either way.
 
 ## Commands
 
