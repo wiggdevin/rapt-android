@@ -147,6 +147,74 @@ public class AndroidWiringTest {
     }
 
     @Test
+    public void aCheckoutReturnOpensTheOrderWithOnlyItsSession() {
+        final String order = "https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1";
+        final MainActivity activity = Robolectric.buildActivity(MainActivity.class, cardIntent(order + "&utm_source=mail#top")).setup().get();
+        final WebView webView = activity.getBridge().getWebView();
+
+        assertEquals(order, shadowOf(webView).getLastLoadedUrl());
+        assertFalse(webView.canGoBack());
+        assertNull("the raw link must be gone from the intent", activity.getIntent().getData());
+    }
+
+    @Test
+    public void aCheckoutReturnWhileRunningWithoutASessionOpensTheLookup() {
+        final ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup();
+        final WebView webView = controller.get().getBridge().getWebView();
+        controller.newIntent(cardIntent("https://raptcards.com/order-status/?session_id=nonsense&next=x"));
+        assertEquals("https://raptcards.com/order-status/", shadowOf(webView).getLastLoadedUrl());
+    }
+
+    @Test
+    public void tryAgainAndARebuiltScreenReplayOnlyWhatTheOrderRuleKeeps() {
+        final String order = "https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1";
+        final String asked = order + "&next=x#top";
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebView webView = activity.getBridge().getWebView();
+        final RaptWebViewClient client = (RaptWebViewClient) webView.getWebViewClient();
+
+        // The site's own navigation is left to the site.
+        assertFalse(client.shouldOverrideUrlLoading(webView, request(asked, true)));
+        client.onPageStarted(webView, asked, null);
+        webView.loadUrl(activity.getBridge().getErrorUrl());
+
+        assertEquals("kept for a rebuilt screen", order, activity.onRetainCustomNonConfigurationInstance());
+        assertTrue(client.shouldOverrideUrlLoading(webView, request(RetryMemory.RETRY_LINK, true)));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(order, shadowOf(webView).getLastLoadedUrl());
+    }
+
+    @Test
+    public void onlyAViewIntentCanCarryALink() {
+        final Intent send = cardIntent("https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1").setAction(Intent.ACTION_SEND);
+        final ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, new Intent(send)).setup();
+        final WebView webView = controller.get().getBridge().getWebView();
+        final String home = shadowOf(webView).getLastLoadedUrl();
+
+        assertEquals("https://raptcards.com", home);
+        assertNull("the raw link must be gone from the intent", controller.get().getIntent().getData());
+        controller.newIntent(new Intent(send));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(home, shadowOf(webView).getLastLoadedUrl());
+    }
+
+    @Test
+    public void anOldWebViewKeepsItsErrorPageOnACheckoutReturn() {
+        final PackageInfo old = new PackageInfo();
+        old.packageName = "com.google.android.webview";
+        old.versionName = "80.0.0.0";
+        ShadowWebView.setCurrentWebViewPackage(old);
+        final ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup();
+        final WebView webView = controller.get().getBridge().getWebView();
+        assertFalse(controller.get().getBridge().isMinimumWebViewInstalled());
+        final String shown = shadowOf(webView).getLastLoadedUrl();
+
+        controller.newIntent(cardIntent("https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1"));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(shown, shadowOf(webView).getLastLoadedUrl());
+    }
+
+    @Test
     public void aFailedCardIsReopenedByTryAgain() {
         final MainActivity activity = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().get();
         final WebView webView = activity.getBridge().getWebView();

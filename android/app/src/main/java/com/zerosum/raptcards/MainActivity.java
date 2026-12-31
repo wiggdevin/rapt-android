@@ -15,13 +15,17 @@ public class MainActivity extends BridgeActivity {
 
     private static final String CONFIG_ASSET = "capacitor.config.json";
 
+    private RetryMemory retryMemory;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         // Validate the launch link and strip it from the intent before Capacitor or any plugin
         // can read the raw value.
-        final String launchLink = takeLink(getIntent());
+        final String intentLink = takeLink(getIntent());
+        // A recreated screen goes back to the page it was failing to show.
+        final String launchLink = intentLink != null ? intentLink : (String) getLastCustomNonConfigurationInstance();
         if (launchLink != null) {
-            // Start on the card itself: one page load, and no home page behind it in history.
+            // Start on the linked page itself: one page load, and no home page behind it in history.
             config = configStartingAt(launchLink);
         }
 
@@ -31,7 +35,7 @@ public class MainActivity extends BridgeActivity {
         if (bridge == null || bridge.getWebView() == null) {
             return;
         }
-        final RetryMemory retryMemory = new RetryMemory(bridge.getErrorUrl());
+        retryMemory = new RetryMemory(bridge.getErrorUrl());
         final NavigationHandler navigation = new NavigationHandler(
             new ShellActions(this, bridge.getWebView()),
             retryMemory,
@@ -43,7 +47,7 @@ public class MainActivity extends BridgeActivity {
         bridge.setWebViewClient(new RaptWebViewClient(bridge, navigation, retryMemory));
         bridge.getWebView().setWebChromeClient(new RaptWebChromeClient(bridge));
         if (launchLink != null && config == null) {
-            openCard(launchLink);
+            openLink(launchLink);
         }
     }
 
@@ -52,11 +56,23 @@ public class MainActivity extends BridgeActivity {
         final String link = takeLink(intent);
         super.onNewIntent(intent);
         if (link != null) {
-            openCard(link);
+            openLink(link);
         }
     }
 
-    private void openCard(String link) {
+    /**
+     * Kept while the screen is recreated (a font size change, for example), in this process only: a
+     * card link or a checkout session is never saved.
+     *
+     * @return what "Try again" would open, or {@code null} when the retry page is not showing
+     */
+    @Override
+    @SuppressWarnings("deprecation")
+    public Object onRetainCustomNonConfigurationInstance() {
+        return retryMemory == null ? null : retryMemory.retryTarget(bridge.getWebView().getUrl(), RetryMemory.RETRY_LINK);
+    }
+
+    private void openLink(String link) {
         // On a WebView below the minimum, Capacitor keeps the bundled error page up instead.
         if (bridge != null && bridge.getWebView() != null && bridge.isMinimumWebViewInstalled()) {
             bridge.getWebView().loadUrl(link);
@@ -64,8 +80,8 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * Returns the validated card or entitlement link carried by the intent, if any, and always
-     * removes the raw data from the intent.
+     * Returns the validated App Link carried by the intent, if any, and always removes the raw data
+     * from the intent.
      */
     private static String takeLink(Intent intent) {
         if (intent == null || intent.getData() == null) {

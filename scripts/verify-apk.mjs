@@ -38,6 +38,10 @@ export const EXPECTED = Object.freeze({
   ],
   appLinkHost: "raptcards.com",
   appLinkPathPrefixes: ["/c/", "/e/"],
+  // Exact paths, so nothing that merely starts with one of them is claimed.
+  appLinkPaths: ["/order-status", "/order-status/"],
+  appLinkActions: ["android.intent.action.VIEW"],
+  appLinkCategories: ["android.intent.category.BROWSABLE", "android.intent.category.DEFAULT"],
 });
 
 /**
@@ -65,7 +69,7 @@ export function parseBadging(badging) {
  * @param {string} xmltree
  */
 export function parseIntentFilters(xmltree) {
-  /** @type {{autoVerify: boolean, actions: string[], categories: string[], schemes: string[], hosts: string[], pathPrefixes: string[], otherPaths: string[]}[]} */
+  /** @type {{autoVerify: boolean, actions: string[], categories: string[], schemes: string[], hosts: string[], pathPrefixes: string[], paths: string[], unexpected: string[]}[]} */
   const filters = [];
   /** @type {(typeof filters)[number] | null} */
   let current = null;
@@ -78,9 +82,12 @@ export function parseIntentFilters(xmltree) {
       if (current && indent <= filterIndent) current = null;
       element = el[2];
       if (element === "intent-filter") {
-        current = { autoVerify: false, actions: [], categories: [], schemes: [], hosts: [], pathPrefixes: [], otherPaths: [] };
+        current = { autoVerify: false, actions: [], categories: [], schemes: [], hosts: [], pathPrefixes: [], paths: [], unexpected: [] };
         filterIndent = indent;
         filters.push(current);
+      } else if (current && !["action", "category", "data"].includes(element)) {
+        // A newer element (uri-relative-filter-group, say) can widen what the filter claims.
+        current.unexpected.push(`<${element}>`);
       }
       continue;
     }
@@ -96,7 +103,9 @@ export function parseIntentFilters(xmltree) {
     else if (element === "data" && name === "scheme") current.schemes.push(value);
     else if (element === "data" && name === "host") current.hosts.push(value);
     else if (element === "data" && name === "pathPrefix") current.pathPrefixes.push(value);
-    else if (element === "data" && /^path/.test(name)) current.otherPaths.push(`${name}=${value}`);
+    else if (element === "data" && name === "path") current.paths.push(value);
+    // Anything else on a data tag matches links too: port, mimeType, pathPattern, ssp, query...
+    else if (element === "data") current.unexpected.push(`${name}=${value}`);
   }
   return filters;
 }
@@ -123,12 +132,17 @@ export function checkApk(badging, filters, options = {}) {
     return problems;
   }
   const [links] = view;
+  /** Same entries in any order, compared one by one. */
+  const same = (/** @type {readonly string[]} */ a, /** @type {readonly string[]} */ b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
   if (!links.autoVerify) problems.push("App Links intent filter is not autoVerify");
-  for (const c of ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"]) if (!links.categories.includes(c)) problems.push(`App Links intent filter lacks ${c}`);
+  for (const c of EXPECTED.appLinkCategories) if (!links.categories.includes(c)) problems.push(`App Links intent filter lacks ${c}`);
+  if (!same(links.categories, EXPECTED.appLinkCategories)) problems.push(`App Links categories are [${links.categories}], expected [${EXPECTED.appLinkCategories}]`);
+  if (!same(links.actions, EXPECTED.appLinkActions)) problems.push(`App Links actions are [${links.actions}], expected [${EXPECTED.appLinkActions}]`);
   if (links.schemes.join() !== "https") problems.push(`App Links schemes are [${links.schemes}], expected [https]`);
   if (links.hosts.join() !== EXPECTED.appLinkHost) problems.push(`App Links hosts are [${links.hosts}], expected [${EXPECTED.appLinkHost}]`);
-  if ([...links.pathPrefixes].sort().join() !== [...EXPECTED.appLinkPathPrefixes].sort().join()) problems.push(`App Links path prefixes are [${links.pathPrefixes}], expected [${EXPECTED.appLinkPathPrefixes}]`);
-  if (links.otherPaths.length > 0) problems.push(`App Links intent filter has unexpected path rules: ${links.otherPaths}`);
+  if (!same(links.pathPrefixes, EXPECTED.appLinkPathPrefixes)) problems.push(`App Links path prefixes are [${links.pathPrefixes}], expected [${EXPECTED.appLinkPathPrefixes}]`);
+  if (!same(links.paths, EXPECTED.appLinkPaths)) problems.push(`App Links paths are [${links.paths}], expected [${EXPECTED.appLinkPaths}]`);
+  if (links.unexpected.length > 0) problems.push(`App Links intent filter has unexpected matching rules: ${links.unexpected}`);
   return problems;
 }
 

@@ -44,7 +44,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Verified Android App Links: printed-card scans (/c/*) and entitlement links (/e/*).
+            <!-- Verified Android App Links: printed-card scans (/c/*), entitlement links (/e/*) and the
+                 checkout return (/order-status). DeepLinkRouter.java applies the exact rules.
                  Verification needs https://raptcards.com/.well-known/assetlinks.json (docs/RELEASE.md). -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
@@ -54,6 +55,8 @@
                 <data android:host="raptcards.com" />
                 <data android:pathPrefix="/c/" />
                 <data android:pathPrefix="/e/" />
+                <data android:path="/order-status" />
+                <data android:path="/order-status/" />
             </intent-filter>
 
         </activity>

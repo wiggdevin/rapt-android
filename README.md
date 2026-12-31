@@ -9,14 +9,20 @@ Rapt cARds for Android: a thin Capacitor 7 shell around `https://raptcards.com`.
 | Area | Behaviour | Where |
 |---|---|---|
 | Web content | Loads `https://raptcards.com`. HTTPS only, no cleartext. Only `raptcards.com` itself loads in the app; other https links, subdomains included, open in the browser, and every other scheme is blocked. A bundled page shows when a page fails to load; its "Try again" reopens the page that failed. An embedded frame may show only `raptcards.com` and cannot take itself to another app (see [Embedded frames](#embedded-frames)). | `capacitor.config.ts`, `NavigationPolicy.java`, `NavigationHandler.java`, `RetryMemory.java`, `www/` |
-| App Links | Verified links for `https://raptcards.com/c/*` (card scans) and `https://raptcards.com/e/*` (entitlements) open that page in the app, on cold start and while running. Only one-segment codes (`A-Z a-z 0-9 _ -`) are accepted; query and fragment are dropped. | `AndroidManifest.xml`, `DeepLinkRouter.java`, `MainActivity.java` |
+| App Links | Verified links for `https://raptcards.com/c/*` (card scans) and `https://raptcards.com/e/*` (entitlements) open that page in the app, on cold start and while running. Only one-segment codes (`A-Z a-z 0-9 _ -`) are accepted; query and fragment are dropped. `/order-status`, where checkout returns the buyer, opens too: it keeps a well-formed `session_id` and nothing else, and without one shows the order look-up. | `AndroidManifest.xml`, `DeepLinkRouter.java`, `MainActivity.java` |
 | Camera and Web AR | The `CAMERA` permission is declared, and Capacitor turns the page's `getUserMedia` request into the Android runtime prompt. Camera and ARCore hardware are optional, so every device can install. Only the exact origin `https://raptcards.com` gets the camera; microphone and location are always denied. | `CameraPolicy.java`, `RaptWebChromeClient.java` |
 | AR fallback | Android WebView has no WebXR, so the web player falls back to Google Scene Viewer through an `intent://` link. The shell rebuilds that link from validated parts and refuses every other `intent:` link. Unknown query keys refuse the link, and a card link can never be passed as the model. Models load from `raptcards.com`, plus one media host if `RAPT_MEDIA_HOST` is set at build time. | `SceneViewerLink.java`, `ModelHosts.java` |
 | Photos | The page can offer the system photo picker or the camera app through a file input. A photo taken this way is saved in the app's private Pictures folder and given to the page. | Capacitor, `file_paths.xml` |
-| Lock-down | Capacitor's cookie and HTTP objects are removed from the page, and file and content addresses are off. On a WebView older than version 83 the site opens in the browser. | `RaptShellPlugin.java`, `RaptWebViewClient.java` |
+| Lock-down | Capacitor's cookie and HTTP objects are removed from the page, and file and content addresses are off. On a WebView older than version 83 the app shows the bundled error page instead of the site. Its "Try again" opens the home page in the browser; a link that was followed into the app is not carried over. | `RaptShellPlugin.java`, `RaptWebViewClient.java` |
 | Native plugins | None beyond the Capacitor runtime: the site calls none. A plugin is callable from the page, so add one only together with the page that uses it, and name that page here. | `package.json` |
 | Icons and splash | The shipped app icon artwork, resized into every density. This repository's sources contain no SVG, vector or shape drawables (AndroidX libraries bundle their own inside the APK). | `resources/`, `scripts/generate-android-assets.py` |
 | Release | Signed Android App Bundle built in a protected GitHub environment, optional upload to Google Play. | `.github/workflows/android-release.yml`, [docs/RELEASE.md](docs/RELEASE.md) |
+
+### Which addresses the app checks
+
+- An address that comes from outside the app (a tapped link) is checked and rebuilt before anything loads.
+- An order-status address that the app opens by itself ("Try again", or a screen that Android rebuilds) goes through the same check first.
+- A page on `raptcards.com` that moves to another `raptcards.com` address is the site's own business. The app does not rewrite or refuse it.
 
 ### Embedded frames
 
@@ -45,6 +51,7 @@ Node 22.18 or newer (CI uses 24), JDK 21 and the Android SDK (platform 36) for t
 | `npm test` | Config, manifest, asset, workflow and secret-hygiene tests. |
 | `npm run build` | `cap sync android`: copy `www/` and the config into the native project. |
 | `npm run android:test` | JVM unit tests for the link rules. |
+| `cd android && ./gradlew :app:connectedDebugAndroidTest` | Instrumented tests. Needs a device or emulator, Android 12 or newer for all of them. |
 | `npm run android:lint` | Android lint. |
 | `npm run android:debug` | Debug APK at `android/app/build/outputs/apk/debug/`. |
 | `npm run android:bundle` | Release bundle. Unsigned unless the signing variables are set. |
@@ -60,8 +67,9 @@ Run `npm run typecheck && npm test && npm run build` before opening a pull reque
 
 1. `verify`: install with `--ignore-scripts`, typecheck, tests, `cap sync`, and a check that the committed native project matches what `cap sync` generates.
 2. `android`: Gradle unit tests, lint, debug APK, unsigned release APK and bundle, then `verify-apk.mjs` against both built APKs (the release one must not be debuggable). The debug APK and reports are uploaded as an artifact.
+3. `instrumented`: the tests in `android/app/src/androidTest` on an Android 14 emulator. WebView traffic never reaches the site in this job, because it goes to a closed port or to a test's own server on the emulator. The rest of the emulator is not cut off. A second step reads the XML reports and fails the job unless every test class it names ran a test and only the skip it names was skipped.
 
-`secret-scan.yml` runs gitleaks on every commit. CI never reads a secret. Every action in every workflow is pinned to a commit SHA.
+`secret-scan.yml` runs gitleaks on every commit. CI reads no credential that we create or store. It uses only the job token GitHub issues to every run, which is read-only: the repository's contents and metadata, and for the secret scan its pull requests. Every action in every workflow is pinned to a commit SHA.
 
 ## Layout
 

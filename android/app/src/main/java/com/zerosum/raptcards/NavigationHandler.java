@@ -49,7 +49,9 @@ public final class NavigationHandler {
             case SCENE_VIEWER:
                 final SceneViewerLink link = SceneViewerLink.parse(url, modelHosts);
                 if (!actions.openSceneViewer(link) && link.fallbackUrl != null) {
-                    actions.loadInApp(link.fallbackUrl);
+                    // The app starts this load itself, so an order-status address is rebuilt first.
+                    final String order = DeepLinkRouter.orderStatus(link.fallbackUrl);
+                    actions.loadInApp(order != null ? order : link.fallbackUrl);
                 }
                 return true;
             case BLOCK:
