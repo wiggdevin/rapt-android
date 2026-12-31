@@ -1,53 +1,69 @@
 # Data safety answers
 
-**DRAFT. Not approved and not submitted.** Devin confirms the facts, then a lawyer checks it against the final privacy policy. The two must say the same thing.
+**DRAFT. Not approved and not ready to submit.** Devin confirms the facts, then a lawyer checks the answers against the final privacy policy. The two must say the same thing.
+
+"**Pending owner verification**" means nobody has shown evidence for an answer yet. The words after it say what evidence is needed. Do not enter a pending answer in the Play Console.
 
 ## What counts
 
-Google counts data the app sends off the device, including through a web view whose content the developer controls. The app shows `raptcards.com`, so **everything the site collects inside the app counts**. Data that stays on the device does not. Passing data to a company that processes it for us (a service provider) is not "sharing". Card details that a payment service collects directly, and that we never see, are not declared. Source: [Provide information for the Data safety section](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en).
+- **Collected** means sent off the device by the app, including through a web view whose content the developer controls. The app shows `raptcards.com`, so what the site collects inside the app counts.
+- Data processed only on the device is not collected. Handing it to another app can still be sharing.
+- Passing data to a company that processes it for us, on our instructions, is not sharing.
+- Payment details are left out only if the payment service collects them directly from the user, under its own terms, and the app never has access to them.
 
-The answers below assume the storefront and photo personalization are live. **If the app is submitted before then, remove the rows that do not apply yet and update the form before switching them on.**
+Source: [Provide information for the Data safety section](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en).
 
 ## Overview questions
 
-| Question | Draft answer | Basis |
+| Question | Draft answer | Evidence |
 |---|---|---|
-| Does the app collect or share any of the required user data types? | Yes | Orders made on the site inside the app |
-| Is all collected data encrypted in transit? | Yes | The app refuses cleartext; the site is https only |
-| Can users request that their data is deleted? | Yes | Planned order and photo deletion. **Confirm it is live and give its web address.** |
+| Does the app collect any of the required data types? | Yes, once orders can be placed in the app | Checkout asks for name, email and postal address |
+| Does the app share any of them? | **Pending owner verification** | Vendor list and contract terms |
+| Is all collected data encrypted in transit? | **Pending owner verification** | The app itself refuses unencrypted connections. Transfers from the site to vendors have not been checked. |
+| Can users request that their data is deleted? | **Pending owner verification** | A working request route. Deletion is planned, not shown to work. |
 
-## Data collected
+Three kinds of deletion need separate answers: an account (if accounts exist, Google requires [deletion in the app and on the web](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en)), an order record, and an uploaded photo.
 
-"Shared" is No in every row, provided each vendor acts only as our service provider. **Confirm for each vendor.** None of it is processed only in memory.
+## Data the app may collect
 
-| Google data type | What it is here | Required or optional | Purposes |
-|---|---|---|---|
-| Name | Buyer and recipient on an order | Required to order | App functionality |
-| Email address | Order confirmation, shipping and deletion receipts | Required to order | App functionality, Developer communications |
-| Address | Delivery address | Required to order | App functionality |
-| Purchase history | Orders, refunds and disputes | Required to order | App functionality, Fraud prevention, security and compliance |
-| Photos | Photos a buyer uploads for a personalized card | Optional | App functionality, Personalization |
-| Other info (personal info) | Dates a buyer adds to a personalized card | Optional | App functionality, Personalization |
-| App interactions | Web server request logs: page address (a card link includes its code), time and IP address | Required | App functionality, Fraud prevention, security and compliance |
+These are candidates, based on the planned storefront and personalization. For every row, whether it is shared, how long it is kept and whether it is held only in memory are **pending owner verification**.
 
-The last row is the cautious reading. Google has no type for plain server logs. **Lawyer to confirm.**
+"Optional" here answers Google's question about the whole app. A person can watch a card without ordering, so data needed only for an order is optional for the app, even though the order form requires it. Confirm this reading before submitting.
 
-## Not declared, and why
+| Google data type | What it is here | Optional for the app | Likely purpose | Still to verify |
+|---|---|---|---|---|
+| Name | Buyer and recipient | Yes | App functionality | Where in checkout it is entered |
+| Email address | Order and delivery messages | Yes | App functionality | Any marketing use, which adds a purpose |
+| Address | Delivery | Yes | App functionality | Where in checkout it is entered |
+| Purchase history | Orders and refunds | Yes | App functionality | Any fraud-check use, which adds a purpose |
+| Photos | A photo the buyer picks or takes for a personalized card | Yes | App functionality, Personalization | That it is live, and which vendors process it |
+| Other info (personal info) | Dates on a personalized card | Yes | App functionality, Personalization | That dates are collected at all |
+| App interactions | Pages requested, as seen by the web host | No | App functionality | What the host logs and for how long |
 
-| Data | Why |
+## Needs an inventory of the live site first
+
+Classify each of these by how it is really used. None can be answered from the app's code.
+
+- **Server logs.** Each page request shows the host an IP address, a time and the page address. A card link contains its code.
+- **Location worked out from an IP address.** The app has no location permission, but that does not show the site never does this.
+- **Cookies and other identifiers** set by the site or its vendors.
+- **Analytics and error reporting** on the site.
+- **Payment data**: what the provider collects itself, and what it sends back to Rapt.
+- **Google Scene Viewer**: receives the model address and title when a user opens a scene in it.
+
+## What the app itself does today
+
+These come from the app's code and its built packages in the release pipeline pull request. They describe the native app, not the site.
+
+| Area | Fact |
 |---|---|
-| Camera picture | Used on the phone to find the card. Not saved or sent. Uploaded photos are a separate row above. |
-| Card number and other payment details | Collected directly by the payment service. We never receive them. |
-| Location, microphone audio, contacts, files | The app cannot use them: the permissions are absent, and page requests for location or the microphone are denied. |
-| Advertising ID | Permission absent; the build check fails if one appears. |
-| Crash logs, diagnostics, analytics | The app contains no analytics or crash-reporting tool. **Confirm the site has none either.** |
+| Camera | Used for live AR, only by `https://raptcards.com`. The native app does not store or send live frames. What the site does with them: **pending owner verification**, by checking the player that ships. |
+| Photos and files | The app **can** use files the user chooses. A file input in the page opens the system picker or the camera app. A photo taken this way is saved in the app's private storage and given to the page, which can upload it. The app has no broad storage permission. |
+| Microphone, location, contacts | No permission. Page requests for the microphone or location are denied. |
+| Advertising ID | No permission. The build check fails if one appears. |
+| Analytics and crash reports | None in the native app. |
+| Local storage | The site can keep cookies and web storage on the device. Android backup is off. |
 
-## Devin to confirm
+## Owner decisions
 
-1. Which of these are live on submission day: storefront, photo upload, dates, accounts. If accounts are live, add User IDs with the purpose Account management, and Google also requires an in-app and a web route to delete the account.
-2. Whether checkout asks for a phone number. If it does, add Phone number.
-3. Whether buyers can write a message for the card. If they can, add Other user-generated content.
-4. Every vendor that receives order data or photos (hosting, print, email, image processing), and that each contract limits it to working for us.
-5. Photo retention. The approved plan is up to 12 months after delivery, deleted at once on request or refund.
-6. The target age group. A card can be watched by a child, and choosing any group under 13 brings in Google's Families rules. The site's draft policy says accounts and purchases are for adults.
-7. Whether anything sold in the app is digital only. Printed cards are physical goods and use normal checkout. A digital-only card could fall under Google Play's billing rules.
+The open list is in [README.md](README.md#decisions-for-the-owner). Printed cards are physical goods and use normal checkout; a digital-only product would need its own check against Google's [payments policy](https://support.google.com/googleplay/android-developer/answer/9858738?hl=en).

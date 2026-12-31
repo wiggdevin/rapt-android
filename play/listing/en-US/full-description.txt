@@ -1,19 +1,19 @@
 Rapt cARds are printed greeting cards with a story inside. Point your phone at the card and the picture on the paper comes to life in augmented reality.
 
 Got a card?
-Scan the code on your card, or tap the card link someone sent you. The card opens in the app. Allow the camera, hold your phone over the front of the card in good light, and the show starts.
+Open the card link that came with it. Allow the camera, hold your phone over the front of the card in good light, and the show starts.
 
 No account to watch
 You do not need to sign up or enter any details to watch a card.
 
 Send one
-Browse the cards and order a printed one for someone you love. Checkout opens in your browser.
+Browse the cards and order a printed one for someone you love.
 
-Your camera, your phone
-The camera is used to find the card and place the show on it. The camera picture stays on your phone. It is not saved and not sent to us. The app does not use your microphone or your location.
+Your camera
+The camera is used to find the card and place the show on it. If you choose to add a photo to a personalized card, you pick it or take it yourself, and it is uploaded to make your card. The app does not ask for your microphone or your location.
 
 What you need
-A Rapt card or a card link, an internet connection and a phone with a camera. Some 3D scenes open in Google Scene Viewer and need a phone that supports ARCore.
+A Rapt card or a card link, an internet connection and a phone with a camera. Scenes that open in Google Scene Viewer can be viewed in 3D on most phones. Placing them in your room in AR needs a phone that supports ARCore.
 
 Help: https://raptcards.com/help
 Privacy: https://raptcards.com/privacy
