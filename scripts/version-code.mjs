@@ -1,16 +1,22 @@
-// The rule that keeps versionCode going up from one release to the next.
+// How a release's versionCode is made, and what is checked about it.
 //
 //   versionCode = the release workflow's run number + the number in android/version-code-offset.txt
 //
 // GitHub numbers the runs of one workflow 1, 2, 3 and so on, and the offset may only be raised, so
-// each release gets a higher code than the one before. It is enforced twice:
+// a run started later gets a higher code. The release workflow runs this file to work the code out,
+// and two checks hold it to the rule:
 //   release-source.mjs, before any job that can see a secret: the commit being released must carry
 //     the highest offset main has ever had;
 //   verify-apk.mjs, on the signed build: its versionCode must be the run number plus that offset.
 //
-// Neither asks Google Play. Renaming or replacing .github/workflows/android-release.yml starts its
+// Nothing here compares one release with another, or asks Google Play, so codes can reach Play out
+// of order (docs/RELEASE.md). Renaming or replacing .github/workflows/android-release.yml starts its
 // run numbers again at 1, and moving the offset file forgets its history. Before either, raise the
-// offset past the last code Play accepted.
+// offset to at least the last code Play accepted.
+//
+//   node scripts/version-code.mjs >> "$GITHUB_ENV"
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 export const OFFSET_FILE = "android/version-code-offset.txt";
 
@@ -32,22 +38,44 @@ export function parseOffset(text) {
   return Number(digits);
 }
 
+/** The offset of the checked out commit. */
+export const readOffset = () => parseOffset(readFileSync(new URL(`../${OFFSET_FILE}`, import.meta.url), "utf8"));
+
+/**
+ * The versionCode of one run. Throws when there is none that Google Play would take.
+ * @param {string | undefined} runNumber
+ * @param {number} offset
+ */
+export function versionCodeFor(runNumber, offset) {
+  if (!runNumber || !/^[1-9]\d*$/.test(runNumber)) {
+    throw new Error(`GITHUB_RUN_NUMBER is ${JSON.stringify(runNumber ?? null)}, so there is no versionCode to work out`);
+  }
+  const code = Number(runNumber) + offset;
+  if (code > PLAY_MAX_VERSION_CODE) throw new Error(`versionCode would be ${code}, above what Google Play accepts`);
+  return code;
+}
+
 /**
  * What is wrong with the versionCode of a signed build. Empty means nothing.
  * @param {{ versionCode: string | null, runNumber: string | undefined, offset: number }} build
  * @returns {string[]}
  */
 export function versionCodeProblems({ versionCode, runNumber, offset }) {
-  if (!runNumber || !/^[1-9]\d*$/.test(runNumber)) {
-    return [`GITHUB_RUN_NUMBER is ${JSON.stringify(runNumber ?? null)}, so the versionCode cannot be checked`];
+  let expected;
+  try {
+    expected = versionCodeFor(runNumber, offset);
+  } catch (error) {
+    return [error instanceof Error ? error.message : String(error)];
   }
-  const expected = Number(runNumber) + offset;
-  if (expected > PLAY_MAX_VERSION_CODE) return [`versionCode would be ${expected}, above what Google Play accepts`];
-  if (versionCode !== String(expected)) {
-    return [
-      `versionCode is ${versionCode}, expected ${expected} (run number ${runNumber} + ${offset} from ${OFFSET_FILE}). ` +
-        `RAPT_VERSION_CODE_OFFSET in the play-release environment must be ${offset} (unset means 0)`,
-    ];
+  if (versionCode === String(expected)) return [];
+  return [`versionCode is ${versionCode}, expected ${expected} (run number ${runNumber} + ${offset} from ${OFFSET_FILE})`];
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    console.log(`RAPT_VERSION_CODE=${versionCodeFor(process.env.GITHUB_RUN_NUMBER, readOffset())}`);
+  } catch (error) {
+    console.error(`::error::${error instanceof Error ? error.message : error} (docs/RELEASE.md)`);
+    process.exitCode = 1;
   }
-  return [];
 }

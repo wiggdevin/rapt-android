@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -22,15 +22,37 @@ test("the offset file holds one whole number of at most nine digits", () => {
 test("a signed build must carry the run number plus the committed offset", () => {
   assert.deepEqual(versionCodeProblems({ versionCode: "12", runNumber: "12", offset: 0 }), []);
   assert.deepEqual(versionCodeProblems({ versionCode: "112", runNumber: "12", offset: 100 }), []);
-  // The environment variable and the file disagree, in either direction.
   for (const versionCode of ["12", "111", "113", "0112", null]) {
-    assert.match(versionCodeProblems({ versionCode, runNumber: "12", offset: 100 }).join(), /expected 112 .*must be 100/, String(versionCode));
+    assert.match(versionCodeProblems({ versionCode, runNumber: "12", offset: 100 }).join(), /expected 112 \(run number 12 \+ 100 /, String(versionCode));
   }
   for (const runNumber of [undefined, "", "0", "-3", "1.5", "twelve"]) {
-    assert.match(versionCodeProblems({ versionCode: "12", runNumber, offset: 0 }).join(), /cannot be checked/, String(runNumber));
+    assert.match(versionCodeProblems({ versionCode: "12", runNumber, offset: 0 }).join(), /no versionCode to work out/, String(runNumber));
   }
   assert.deepEqual(versionCodeProblems({ versionCode: String(PLAY_MAX_VERSION_CODE), runNumber: "1", offset: PLAY_MAX_VERSION_CODE - 1 }), []);
   assert.match(versionCodeProblems({ versionCode: "2100000001", runNumber: "2", offset: PLAY_MAX_VERSION_CODE - 1 }).join(), /above what Google Play accepts/);
+});
+
+// The command of the compute step, on a copy with an offset of its own, so that ignoring the file would show.
+test("the release job's versionCode is the run number plus the offset in the file, and nothing else", (t) => {
+  const copy = mkdtempSync(join(tmpdir(), "version-code-"));
+  t.after(() => rmSync(copy, { recursive: true, force: true }));
+  mkdirSync(join(copy, "scripts"));
+  mkdirSync(join(copy, "android"));
+  copyFileSync(`${root}scripts/version-code.mjs`, join(copy, "scripts", "version-code.mjs"));
+  /** @param {string} text @param {Record<string, string>} runner */
+  const compute = (text, runner) => {
+    writeFileSync(join(copy, OFFSET_FILE), text);
+    return spawnSync(process.execPath, [join(copy, "scripts", "version-code.mjs")], { encoding: "utf8", env: { PATH: process.env.PATH, ...runner } });
+  };
+  // A variable left in the environment settings from before changes nothing.
+  const good = compute("100\n", { GITHUB_RUN_NUMBER: "12", RAPT_VERSION_CODE_OFFSET: "7" });
+  assert.deepEqual([good.status, good.stdout], [0, "RAPT_VERSION_CODE=112\n"], good.stderr);
+  // Nothing on stdout when it fails, so nothing reaches the job's environment.
+  for (const [text, runner] of /** @type {const} */ ([["100\n", {}], ["ten\n", { GITHUB_RUN_NUMBER: "12" }]])) {
+    const bad = compute(text, runner);
+    assert.deepEqual([bad.status, bad.stdout], [1, ""]);
+    assert.match(bad.stderr, /^::error::/);
+  }
 });
 
 // The command the release job runs, with a stand-in for the SDK's aapt2 that describes a conforming APK.
@@ -103,7 +125,7 @@ test("the release job's APK check passes the ordered versionCode and refuses any
   }
   const unnumbered = verify(String(12 + offset), { RAPT_UPLOAD_KEYSTORE_FILE: "upload.jks" });
   assert.equal(unnumbered.status, 1);
-  assert.match(unnumbered.stderr, /cannot be checked/);
+  assert.match(unnumbered.stderr, /no versionCode to work out/);
 });
 
 test("an unsigned build is not held to a run number", () => {
@@ -126,7 +148,7 @@ test("the release workflow builds the checked code and verifies it before anythi
     return index;
   };
   const order = [
-    'echo "RAPT_VERSION_CODE=$(( GITHUB_RUN_NUMBER + RAPT_VERSION_CODE_OFFSET ))" >> "$GITHUB_ENV"',
+    'run: node scripts/version-code.mjs >> "$GITHUB_ENV"',
     'echo "RAPT_UPLOAD_KEYSTORE_FILE=${RUNNER_TEMP}/upload.jks" >> "$GITHUB_ENV"',
     "./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease bundleRelease",
     "node scripts/verify-apk.mjs --release android/app/build/outputs/apk/release/app-release.apk",
@@ -134,6 +156,8 @@ test("the release workflow builds the checked code and verifies it before anythi
     "uses: r0adkll/upload-google-play@",
   ].map(at);
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  // Nothing else sets the code, and the committed file is the only copy of the offset.
+  assert.doesNotMatch(workflow, /RAPT_VERSION_CODE_OFFSET|RAPT_VERSION_CODE[=:]/);
   // Only the keystore is removed after a failure. Nothing is published after one.
   const afterFailure = release.split(/^      - /m).filter((step) => /always\(\)|failure\(\)|cancelled\(\)|success\(\)|continue-on-error/.test(step));
   assert.equal(afterFailure.length, 1);

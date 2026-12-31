@@ -56,8 +56,6 @@ jobs:
     timeout-minutes: 45
     environment: play-release
     env:
-      # Play needs a versionCode that only goes up. Run numbers do; the offset lets it jump if ever needed.
-      RAPT_VERSION_CODE_OFFSET: ${{ vars.RAPT_VERSION_CODE_OFFSET || '0' }}
       # Optional media host for 3D models. Empty means raptcards.com alone.
       RAPT_MEDIA_HOST: ${{ vars.RAPT_MEDIA_HOST }}
       HAS_PLAY_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
@@ -88,8 +86,9 @@ jobs:
       - run: npm test
       - run: npm run build
 
+      # The run number plus the committed offset (android/version-code-offset.txt).
       - name: Compute versionCode
-        run: echo "RAPT_VERSION_CODE=$(( GITHUB_RUN_NUMBER + RAPT_VERSION_CODE_OFFSET ))" >> "$GITHUB_ENV"
+        run: node scripts/version-code.mjs >> "$GITHUB_ENV"
 
       - name: Write the upload keystore to a temp file
         env:

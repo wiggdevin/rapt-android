@@ -55,7 +55,7 @@ Only then add these environment secrets:
 | `RAPT_UPLOAD_KEY_PASSWORD` | Key password |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Optional. JSON key of a Google Cloud service account invited in the Play Console with release permission for this app only. Without it the workflow still builds, signs and attaches the bundle, but a run with **upload** on then fails. |
 
-`versionCode` is the release workflow's run number plus the number in `android/version-code-offset.txt`. The workflow adds the environment variable `RAPT_VERSION_CODE_OFFSET`, which must hold the same number as that file: leave it unset while the file says `0`. To make the code jump, raise the number in the file (at most nine digits) through a pull request, then set the variable to it. Never lower it. Check such a change carefully: every value that reaches the history of `main` counts, even one never released.
+`versionCode` is the release workflow's run number plus the number in `android/version-code-offset.txt`. The workflow reads that file, so there is nothing to set in GitHub. To make the code jump, raise the number (at most nine digits) through a pull request. Never lower it. Check such a change carefully: every valid number that reaches the history of `main` counts, even one never released. An invalid value blocks releases only until a later commit on `main` puts a valid one back.
 
 Optional environment variable `RAPT_MEDIA_HOST` is the one extra host 3D models may be loaded from, as an exact lowercase host name. Unset means `raptcards.com` alone. The build fails on a scheme, port, path, list or wildcard.
 

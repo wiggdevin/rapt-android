@@ -7,10 +7,10 @@
 //
 // On a signed release build it also checks the versionCode (see version-code.mjs).
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { OFFSET_FILE, parseOffset, versionCodeProblems } from "./version-code.mjs";
+import { readOffset, versionCodeProblems } from "./version-code.mjs";
 
 export const EXPECTED = Object.freeze({
   packageName: "com.zerosum.raptcards",
@@ -160,8 +160,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const problems = checkApk(badging, filters, { release });
   // Only the release workflow has the upload keystore, so this is a build that could reach Play.
   if (process.env.RAPT_UPLOAD_KEYSTORE_FILE) {
-    const offset = parseOffset(readFileSync(new URL(`../${OFFSET_FILE}`, import.meta.url), "utf8"));
-    problems.push(...versionCodeProblems({ versionCode: badging.versionCode, runNumber: process.env.GITHUB_RUN_NUMBER, offset }));
+    problems.push(...versionCodeProblems({ versionCode: badging.versionCode, runNumber: process.env.GITHUB_RUN_NUMBER, offset: readOffset() }));
   }
   console.log(JSON.stringify({ apk, ...badging, appLinks: filters.filter((f) => f.autoVerify) }, null, 2));
   if (problems.length > 0) {
