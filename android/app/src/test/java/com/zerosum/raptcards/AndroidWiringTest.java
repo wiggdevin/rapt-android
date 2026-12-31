@@ -92,41 +92,6 @@ public class AndroidWiringTest {
         };
     }
 
-    private static WebResourceRequest redirect(String url) {
-        final WebResourceRequest plain = request(url, true);
-        return new WebResourceRequest() {
-            @Override
-            public Uri getUrl() {
-                return plain.getUrl();
-            }
-
-            @Override
-            public boolean isForMainFrame() {
-                return true;
-            }
-
-            @Override
-            public boolean isRedirect() {
-                return true;
-            }
-
-            @Override
-            public boolean hasGesture() {
-                return false;
-            }
-
-            @Override
-            public String getMethod() {
-                return plain.getMethod();
-            }
-
-            @Override
-            public Map<String, String> getRequestHeaders() {
-                return plain.getRequestHeaders();
-            }
-        };
-    }
-
     private static void assertOnlyValidatedParts(Intent intent, String url, String targetPackage) {
         assertNotNull(intent);
         assertEquals(Intent.ACTION_VIEW, intent.getAction());
@@ -201,34 +166,52 @@ public class AndroidWiringTest {
     }
 
     @Test
-    public void anOrderStatusLinkFollowedInThePageIsRebuiltAndRetriedThatWay() {
+    public void tryAgainAndARebuiltScreenReplayOnlyWhatTheOrderRuleKeeps() {
         final String order = "https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1";
+        final String asked = order + "&next=x#top";
         final MainActivity activity = launchedFromTheHomeScreen();
         final WebView webView = activity.getBridge().getWebView();
         final RaptWebViewClient client = (RaptWebViewClient) webView.getWebViewClient();
 
-        assertTrue(client.shouldOverrideUrlLoading(webView, request(order + "&next=x#top", true)));
-        shadowOf(Looper.getMainLooper()).idle();
-        assertEquals(order, shadowOf(webView).getLastLoadedUrl());
+        // The site's own navigation is left to the site.
+        assertFalse(client.shouldOverrideUrlLoading(webView, request(asked, true)));
+        client.onPageStarted(webView, asked, null);
+        webView.loadUrl(activity.getBridge().getErrorUrl());
 
-        client.onReceivedHttpError(webView, request(order, true), new WebResourceResponse("text/plain", "utf-8", null));
-        client.onPageStarted(webView, activity.getBridge().getErrorUrl(), null);
+        assertEquals("kept for a rebuilt screen", order, activity.onRetainCustomNonConfigurationInstance());
         assertTrue(client.shouldOverrideUrlLoading(webView, request(RetryMemory.RETRY_LINK, true)));
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(order, shadowOf(webView).getLastLoadedUrl());
     }
 
     @Test
-    public void aRedirectFromTheRebuiltOrderAddressIsLetThroughOnceThenRebuiltAgain() {
-        final String noisy = "https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1&lang=en";
-        final WebView webView = launchedFromTheHomeScreen().getBridge().getWebView();
-        final RaptWebViewClient client = (RaptWebViewClient) webView.getWebViewClient();
+    public void onlyAViewIntentCanCarryALink() {
+        final Intent send = cardIntent("https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1").setAction(Intent.ACTION_SEND);
+        final ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, new Intent(send)).setup();
+        final WebView webView = controller.get().getBridge().getWebView();
+        final String home = shadowOf(webView).getLastLoadedUrl();
 
-        assertTrue(client.shouldOverrideUrlLoading(webView, redirect(noisy)));
-        assertFalse(client.shouldOverrideUrlLoading(webView, redirect(noisy)));
-        assertTrue(client.shouldOverrideUrlLoading(webView, redirect(noisy)));
-        client.onPageCommitVisible(webView, noisy);
-        assertTrue(client.shouldOverrideUrlLoading(webView, redirect(noisy)));
+        assertEquals("https://raptcards.com", home);
+        assertNull("the raw link must be gone from the intent", controller.get().getIntent().getData());
+        controller.newIntent(new Intent(send));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(home, shadowOf(webView).getLastLoadedUrl());
+    }
+
+    @Test
+    public void anOldWebViewKeepsItsErrorPageOnACheckoutReturn() {
+        final PackageInfo old = new PackageInfo();
+        old.packageName = "com.google.android.webview";
+        old.versionName = "80.0.0.0";
+        ShadowWebView.setCurrentWebViewPackage(old);
+        final ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup();
+        final WebView webView = controller.get().getBridge().getWebView();
+        assertFalse(controller.get().getBridge().isMinimumWebViewInstalled());
+        final String shown = shadowOf(webView).getLastLoadedUrl();
+
+        controller.newIntent(cardIntent("https://raptcards.com/order-status/?session_id=cs_test_SAMPLE1"));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(shown, shadowOf(webView).getLastLoadedUrl());
     }
 
     @Test

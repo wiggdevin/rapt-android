@@ -359,11 +359,6 @@ final class DeviceShell extends ExternalResource {
         }
 
         @Override
-        public void onPageCommitVisible(WebView view, String url) {
-            app.onPageCommitVisible(view, url);
-        }
-
-        @Override
         public void onPageFinished(WebView view, String url) {
             app.onPageFinished(view, url);
             if (url.equals(retryPageUrl)) {

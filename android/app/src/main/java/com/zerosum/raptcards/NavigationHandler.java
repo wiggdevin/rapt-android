@@ -25,8 +25,6 @@ public final class NavigationHandler {
     private final RetryMemory retryMemory;
     private final Set<String> modelHosts;
     private final boolean webViewSupported;
-    /** The order-status address loaded in place of a link, until a page shows. */
-    private String rewriting;
 
     /**
      * @param webViewSupported false when the system WebView is older than the configured minimum.
@@ -42,21 +40,6 @@ public final class NavigationHandler {
 
     /** @return true when the WebView must not load the link itself */
     public boolean handle(String url, boolean mainFrame) {
-        return handle(url, mainFrame, false);
-    }
-
-    /** @param redirect true when this is, or may be, the site redirecting a load */
-    boolean handle(String url, boolean mainFrame, boolean redirect) {
-        if (mainFrame) {
-            // The order-status page first: the same rule as for a link from another app.
-            final String order = DeepLinkRouter.orderStatus(url);
-            if (order != null) {
-                return handleOrderStatus(url, order, redirect);
-            }
-            if (DeepLinkRouter.imitatesOrderStatus(url)) {
-                return true;
-            }
-        }
         switch (NavigationPolicy.decide(url, mainFrame, modelHosts)) {
             case IN_APP:
                 return mainFrame && handleSitePage(url);
@@ -66,43 +49,14 @@ public final class NavigationHandler {
             case SCENE_VIEWER:
                 final SceneViewerLink link = SceneViewerLink.parse(url, modelHosts);
                 if (!actions.openSceneViewer(link) && link.fallbackUrl != null) {
-                    loadFallback(link.fallbackUrl);
+                    // The app starts this load itself, so an order-status address is rebuilt first.
+                    final String order = DeepLinkRouter.orderStatus(link.fallbackUrl);
+                    actions.loadInApp(order != null ? order : link.fallbackUrl);
                 }
                 return true;
             case BLOCK:
             default:
                 return true;
-        }
-    }
-
-    /** A page the app is showing: a redirect from here on is a new one. */
-    void onPageShown() {
-        rewriting = null;
-    }
-
-    private boolean handleOrderStatus(String url, String page, boolean redirect) {
-        if (!webViewSupported) {
-            actions.openBrowser(page);
-            return true;
-        }
-        // The address just loaded in place of a link has led the site to redirect back to another
-        // spelling of itself. Replacing it again would loop, so the site's redirect stands.
-        final boolean bounced = redirect && page.equals(rewriting);
-        rewriting = null;
-        if (bounced || page.equals(url)) {
-            return false;
-        }
-        rewriting = page;
-        actions.loadInApp(page);
-        return true;
-    }
-
-    private void loadFallback(String url) {
-        final String order = DeepLinkRouter.orderStatus(url);
-        if (order != null) {
-            actions.loadInApp(order);
-        } else if (!DeepLinkRouter.imitatesOrderStatus(url)) {
-            actions.loadInApp(url);
         }
     }
 

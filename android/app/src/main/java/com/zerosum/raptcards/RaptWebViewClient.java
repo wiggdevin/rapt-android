@@ -39,21 +39,14 @@ public class RaptWebViewClient extends BridgeWebViewClient {
 
     @Override
     public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-        return navigation.handle(String.valueOf(request.getUrl()), request.isForMainFrame(), request.isRedirect());
+        return navigation.handle(String.valueOf(request.getUrl()), request.isForMainFrame());
     }
 
     /** Only called on Android 6, which reports main-frame navigations alone here. */
     @Override
     @SuppressWarnings("deprecation")
     public boolean shouldOverrideUrlLoading(WebView view, String url) {
-        // Android 6 does not say whether this is a redirect.
-        return navigation.handle(url, true, true);
-    }
-
-    @Override
-    public void onPageCommitVisible(WebView view, String url) {
-        super.onPageCommitVisible(view, url);
-        navigation.onPageShown();
+        return navigation.handle(url, true);
     }
 
     /**

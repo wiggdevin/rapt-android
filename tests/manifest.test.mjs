@@ -102,6 +102,6 @@ test("the in-process link rules match the manifest", () => {
   assert.match(site, /HOST = "raptcards\.com"/);
   const router = read("android/app/src/main/java/com/zerosum/raptcards/DeepLinkRouter.java");
   assert.ok(router.includes('/(?:c|e)/[A-Za-z0-9_-]{1,128}'), "router pattern must cover exactly /c/ and /e/");
-  assert.ok(router.includes('(?::443)?/order-status/?$'), "router pattern must cover exactly /order-status and /order-status/");
+  assert.ok(router.includes('"^https://raptcards\\\\.com(?::443)?/order-status/?$"'), "router pattern must cover exactly /order-status and /order-status/");
   assert.ok(router.includes('"^cs_(test|live)_[A-Za-z0-9]+$"'), "router must keep only a well formed session id");
 });

@@ -64,16 +64,20 @@ public class RetryMemoryTest {
         assertFalse(RetryMemory.isRaptPage("not a url"));
     }
 
+    /** What the app reloads by itself goes through the router, as a link from another app does. */
     @Test
-    public void onlyTheRebuiltOrderStatusAddressIsRemembered() {
+    public void anOrderStatusAddressIsRebuiltBeforeItIsReplayed() {
         final String order = "https://raptcards.com/order-status/";
-        RetryMemory memory = new RetryMemory(ERROR);
-        memory.onPageStarted("https://raptcards.com/order-status?session_id=cs_test_A&next=x#top");
+        final RetryMemory memory = new RetryMemory(ERROR);
+        memory.onPageStarted(order + "?session_id=bad&next=x#top");
+        assertEquals(order, memory.retryTarget(ERROR, RetryMemory.RETRY_LINK));
+        memory.onPageStarted("https://raptcards.com/order-status?lang=en&session_id=cs_test_A#top");
         assertEquals(order + "?session_id=cs_test_A", memory.retryTarget(ERROR, RetryMemory.RETRY_LINK));
         memory.onPageStarted(order + "?session_id=cs_test_A&session_id=cs_live_B");
         assertEquals(order, memory.retryTarget(ERROR, RetryMemory.RETRY_LINK));
-        memory.onPageStarted("https://raptcards.com/order-status/extra");
-        assertNull(memory.retryTarget(ERROR, RetryMemory.RETRY_LINK));
+        // A card page is replayed as it was.
+        memory.onPageStarted("https://raptcards.com/c/SAMPLE_1?src=nfc#play");
+        assertEquals("https://raptcards.com/c/SAMPLE_1?src=nfc#play", memory.retryTarget(ERROR, RetryMemory.RETRY_LINK));
     }
 
     @Test

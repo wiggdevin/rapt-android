@@ -1,9 +1,7 @@
 package com.zerosum.raptcards;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
 
 import java.util.Arrays;
 import java.util.HashSet;
@@ -85,6 +83,10 @@ public class DeepLinkRouterTest {
             "?utm_source=email",
             "#session_id=cs_test_a1B2",
             "?x=1#&session_id=cs_test_a1B2",
+            // The fragment starts at the first "#", and it ends the query.
+            "#?session_id=cs_test_a1B2",
+            "#foo?session_id=cs_test_a1B2",
+            "?x=1#&session_id=cs_test_a1B2#end",
             "?session_id",
             "?session_id=",
             "?session_id=cs_test_",
@@ -120,6 +122,7 @@ public class DeepLinkRouterTest {
             "?session_id=cs_test_a1B2&session_id",
             "?session_id=&session_id=cs_test_a1B2",
             "?session_id&session_id=cs_test_a1B2",
+            "?session_id=cs_test_a1B2&session_id=a=b",
             // Only the exact name counts.
             "?session_idx=cs_test_a1B2",
             "?session_id[]=cs_test_a1B2",
@@ -181,61 +184,6 @@ public class DeepLinkRouterTest {
             rejected(address, address + query);
         }
         rejected("https://example.com/?u=https://raptcards.com/order-status/");
-    }
-
-    @Test
-    public void recognisesAddressesThatImitateTheOrderStatusPage() {
-        for (String url : new String[] {
-            "https://raptcards.com/order-status%2F",
-            "https://raptcards.com/order-status%2F?session_id=cs_test_A",
-            "https://raptcards.com/order%2Dstatus/",
-            "https://raptcards.com/%6Frder-status/",
-            "https://raptcards.com/order-status%252F",
-            "https://raptcards.com/order-status%3Fsession_id=cs_test_A",
-            "https://raptcards.com/order-status%23",
-            "https://raptcards.com/order-status%20",
-            "https://raptcards.com/order-status%00",
-            "https://raptcards.com/order-status/extra",
-            "https://raptcards.com/order-status/index.html",
-            "https://raptcards.com/order-status//",
-            "https://raptcards.com//order-status/",
-            "https://raptcards.com/order-status.html",
-            "https://raptcards.com/order-status;x=1",
-            "https://raptcards.com/Order-Status/",
-            "https://raptcards.com:443/order-status/extra",
-            "https://raptcards.com/x/../order-status/",
-            "https://raptcards.com/x%2F..%2Forder-status",
-            "https://raptcards.com/order-status%2F..%2Faccount",
-            "https://raptcards.com/./order-status/extra",
-        }) {
-            assertTrue(url, DeepLinkRouter.imitatesOrderStatus(url));
-            assertNull(url, DeepLinkRouter.orderStatus(url));
-            rejected(url);
-        }
-        for (String url : new String[] {
-            "https://raptcards.com",
-            "https://raptcards.com/",
-            "https://raptcards.com/shop",
-            "https://raptcards.com/c/abc",
-            "https://raptcards.com/order",
-            "https://raptcards.com/orders/",
-            "https://raptcards.com/order-statuses",
-            "https://raptcards.com/order-status-help",
-            "https://raptcards.com/help/order-status",
-            "https://raptcards.com/shop?next=/order-status/extra",
-            "https://raptcards.com/shop#/order-status/extra",
-            // The accepted spellings are not imitations, whatever follows them.
-            ORDER_STATUS,
-            ORDER_STATUS + "?session_id=junk#x",
-            "https://raptcards.com/order-status",
-            // Other sites are not the app's to judge.
-            "https://example.com/order-status/extra",
-            "http://raptcards.com/order-status/extra",
-            "",
-            null,
-        }) {
-            assertFalse(String.valueOf(url), DeepLinkRouter.imitatesOrderStatus(url));
-        }
     }
 
     @Test

@@ -129,14 +129,16 @@ export function checkApk(badging, filters, options = {}) {
     return problems;
   }
   const [links] = view;
+  /** Same entries in any order, compared one by one. */
+  const same = (/** @type {readonly string[]} */ a, /** @type {readonly string[]} */ b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
   if (!links.autoVerify) problems.push("App Links intent filter is not autoVerify");
   for (const c of EXPECTED.appLinkCategories) if (!links.categories.includes(c)) problems.push(`App Links intent filter lacks ${c}`);
-  if ([...links.categories].sort().join() !== EXPECTED.appLinkCategories.join()) problems.push(`App Links categories are [${links.categories}], expected [${EXPECTED.appLinkCategories}]`);
-  if (links.actions.join() !== EXPECTED.appLinkActions.join()) problems.push(`App Links actions are [${links.actions}], expected [${EXPECTED.appLinkActions}]`);
+  if (!same(links.categories, EXPECTED.appLinkCategories)) problems.push(`App Links categories are [${links.categories}], expected [${EXPECTED.appLinkCategories}]`);
+  if (!same(links.actions, EXPECTED.appLinkActions)) problems.push(`App Links actions are [${links.actions}], expected [${EXPECTED.appLinkActions}]`);
   if (links.schemes.join() !== "https") problems.push(`App Links schemes are [${links.schemes}], expected [https]`);
   if (links.hosts.join() !== EXPECTED.appLinkHost) problems.push(`App Links hosts are [${links.hosts}], expected [${EXPECTED.appLinkHost}]`);
-  if ([...links.pathPrefixes].sort().join() !== [...EXPECTED.appLinkPathPrefixes].sort().join()) problems.push(`App Links path prefixes are [${links.pathPrefixes}], expected [${EXPECTED.appLinkPathPrefixes}]`);
-  if ([...links.paths].sort().join() !== [...EXPECTED.appLinkPaths].sort().join()) problems.push(`App Links paths are [${links.paths}], expected [${EXPECTED.appLinkPaths}]`);
+  if (!same(links.pathPrefixes, EXPECTED.appLinkPathPrefixes)) problems.push(`App Links path prefixes are [${links.pathPrefixes}], expected [${EXPECTED.appLinkPathPrefixes}]`);
+  if (!same(links.paths, EXPECTED.appLinkPaths)) problems.push(`App Links paths are [${links.paths}], expected [${EXPECTED.appLinkPaths}]`);
   if (links.unexpected.length > 0) problems.push(`App Links intent filter has unexpected matching rules: ${links.unexpected}`);
   return problems;
 }
