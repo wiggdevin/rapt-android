@@ -12,6 +12,7 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Looper;
+import android.webkit.LostConnection;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -173,7 +174,7 @@ public class AndroidWiringTest {
     public void aConnectionFailureBeforeAnyPageStartIsRemembered() {
         final MainActivity activity = launchedFromTheHomeScreen();
         final WebView webView = activity.getBridge().getWebView();
-        webView.getWebViewClient().onReceivedError(webView, request(CARD, true), null);
+        webView.getWebViewClient().onReceivedError(webView, request(CARD, true), new LostConnection());
         assertTryAgainOpensTheCard(activity);
     }
 
