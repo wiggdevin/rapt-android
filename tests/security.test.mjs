@@ -33,7 +33,7 @@ test("every workflow pins actions to a commit and keeps the token read-only", ()
 
 test("CI runs the full gate and never touches secrets", () => {
   const ci = read(".github/workflows/ci.yml");
-  for (const step of ["npm run typecheck", "npm test", "npm run build", "testDebugUnitTest", "lintDebug", "assembleDebug", "assembleRelease", "bundleRelease", "scripts/verify-apk.mjs --release"]) {
+  for (const step of ["npm run typecheck", "npm test", "npm run build", "testDebugUnitTest", ":app:connectedDebugAndroidTest", "lintDebug", "assembleDebug", "assembleRelease", "bundleRelease", "scripts/verify-apk.mjs --release"]) {
     assert.ok(ci.includes(step), `ci.yml lacks ${step}`);
   }
   assert.doesNotMatch(ci, /secrets\./);

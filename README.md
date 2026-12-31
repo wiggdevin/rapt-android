@@ -45,6 +45,7 @@ Node 22.18 or newer (CI uses 24), JDK 21 and the Android SDK (platform 36) for t
 | `npm test` | Config, manifest, asset, workflow and secret-hygiene tests. |
 | `npm run build` | `cap sync android`: copy `www/` and the config into the native project. |
 | `npm run android:test` | JVM unit tests for the link rules. |
+| `cd android && ./gradlew :app:connectedDebugAndroidTest` | Instrumented tests. Needs a device or emulator, Android 12 or newer for all of them. |
 | `npm run android:lint` | Android lint. |
 | `npm run android:debug` | Debug APK at `android/app/build/outputs/apk/debug/`. |
 | `npm run android:bundle` | Release bundle. Unsigned unless the signing variables are set. |
@@ -60,6 +61,7 @@ Run `npm run typecheck && npm test && npm run build` before opening a pull reque
 
 1. `verify`: install with `--ignore-scripts`, typecheck, tests, `cap sync`, and a check that the committed native project matches what `cap sync` generates.
 2. `android`: Gradle unit tests, lint, debug APK, unsigned release APK and bundle, then `verify-apk.mjs` against both built APKs (the release one must not be debuggable). The debug APK and reports are uploaded as an artifact.
+3. `instrumented`: the tests in `android/app/src/androidTest` on an Android 14 emulator. The WebView's traffic goes to a closed port, so no run reaches the site.
 
 `secret-scan.yml` runs gitleaks on every commit. CI never reads a secret. Every action in every workflow is pinned to a commit SHA.
 

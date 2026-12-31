@@ -128,10 +128,17 @@ final class DeviceShell extends ExternalResource {
         context.startActivity(new Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
-    /** Hands the open screen a new intent and returns once it has handled it. */
-    void handOver(Intent intent) {
+    /**
+     * Hands the open screen a new intent.
+     *
+     * @return the address the WebView shows, or has just started to load, once it is handled
+     */
+    String handOver(Intent intent) {
         final MainActivity open = activity;
-        instrumentation.runOnMainSync(() -> instrumentation.callActivityOnNewIntent(open, new Intent(intent)));
+        return onMain(() -> {
+            instrumentation.callActivityOnNewIntent(open, new Intent(intent));
+            return open.getBridge().getWebView().getUrl();
+        });
     }
 
     /** Destroys the screen, its bridge and its WebView, and builds new ones, as a font size change does. */
