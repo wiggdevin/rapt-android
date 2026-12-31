@@ -54,6 +54,7 @@ import org.robolectric.fakes.RoboWebSettings;
 import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowLog;
 import org.robolectric.shadows.ShadowWebView;
+import org.robolectric.util.ReflectionHelpers;
 
 /** The Android half of the shell, run against Robolectric: real Intents, simulated WebView. */
 @RunWith(RobolectricTestRunner.class)
@@ -553,6 +554,7 @@ public class AndroidWiringTest {
         private final String[] resources;
         String[] granted;
         boolean denied;
+        int answers;
 
         Asked(String origin, String... resources) {
             this.origin = origin;
@@ -571,11 +573,13 @@ public class AndroidWiringTest {
 
         @Override
         public void grant(String[] asked) {
+            answers++;
             granted = asked;
         }
 
         @Override
         public void deny() {
+            answers++;
             denied = true;
         }
     }
@@ -610,22 +614,54 @@ public class AndroidWiringTest {
         }
     }
 
+    /** What Android does with the person's answer: free the screen for another prompt, then report it. */
+    private static void answerPrompt(Activity activity, int answer) {
+        final ShadowActivity.PermissionsRequest prompt = shadowOf(activity).getLastRequestedPermission();
+        assertArrayEquals(new String[] { Manifest.permission.CAMERA }, prompt.requestedPermissions);
+        // Only the system's own reply path clears this, and calling the callback is not that path.
+        ReflectionHelpers.setField(Activity.class, activity, "mHasCurrentPermissionsRequest", false);
+        activity.onRequestPermissionsResult(prompt.requestCode, prompt.requestedPermissions, new int[] { answer });
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
     @Test
     public void theCameraWaitsForTheAnswerGivenToAndroid() {
         final MainActivity activity = launchedFromTheHomeScreen();
         final WebChromeClient client = activity.getBridge().getWebView().getWebChromeClient();
         for (int answer : new int[] { PackageManager.PERMISSION_DENIED, PackageManager.PERMISSION_GRANTED }) {
             final Asked camera = ask(client, "https://raptcards.com/", VIDEO);
-            assertNull(camera.granted);
-            assertFalse(camera.denied);
+            assertEquals(0, camera.answers);
 
-            final ShadowActivity.PermissionsRequest prompt = shadowOf(activity).getLastRequestedPermission();
-            assertArrayEquals(new String[] { Manifest.permission.CAMERA }, prompt.requestedPermissions);
-            activity.onRequestPermissionsResult(prompt.requestCode, prompt.requestedPermissions, new int[] { answer });
-            shadowOf(Looper.getMainLooper()).idle();
+            // Asked again while the prompt is up: refused, and the first request still waits.
+            final Asked meanwhile = ask(client, "https://raptcards.com/", VIDEO);
+            assertTrue(meanwhile.denied);
+            assertNull(meanwhile.granted);
+            assertEquals(0, camera.answers);
 
+            answerPrompt(activity, answer);
+
+            assertEquals(1, camera.answers);
             assertEquals(answer == PackageManager.PERMISSION_DENIED, camera.denied);
             assertEquals(answer == PackageManager.PERMISSION_GRANTED, camera.granted != null);
+            assertEquals(1, meanwhile.answers);
+        }
+    }
+
+    @Test
+    public void cameraRequestsMadeTogetherAreEachAnsweredOnce() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.CAMERA);
+        final WebChromeClient client = launchedFromTheHomeScreen().getBridge().getWebView().getWebChromeClient();
+        final Asked first = new Asked("https://raptcards.com/", VIDEO);
+        final Asked second = new Asked("https://raptcards.com/", VIDEO);
+
+        // Both arrive before the main thread runs anything either one queued.
+        client.onPermissionRequest(first);
+        client.onPermissionRequest(second);
+        shadowOf(Looper.getMainLooper()).idle();
+
+        for (Asked camera : new Asked[] { first, second }) {
+            assertEquals(1, camera.answers);
+            assertArrayEquals(new String[] { VIDEO }, camera.granted);
         }
     }
 

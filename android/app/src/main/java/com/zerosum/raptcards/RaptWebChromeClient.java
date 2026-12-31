@@ -1,5 +1,9 @@
 package com.zerosum.raptcards;
 
+import android.Manifest;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
 import com.getcapacitor.Bridge;
@@ -11,8 +15,13 @@ import com.getcapacitor.BridgeWebChromeClient;
  */
 public class RaptWebChromeClient extends BridgeWebChromeClient {
 
+    private final Context context;
+    /** A camera request is waiting for the answer to Android's prompt. */
+    private boolean prompting;
+
     public RaptWebChromeClient(Bridge bridge) {
         super(bridge);
+        context = bridge.getContext();
     }
 
     @Override
@@ -20,14 +29,54 @@ public class RaptWebChromeClient extends BridgeWebChromeClient {
         final String origin = request.getOrigin() == null ? null : request.getOrigin().toString();
         if (!CameraPolicy.mayGrant(origin, request.getResources())) {
             request.deny();
-            return;
+        } else if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            // Answered here: Capacitor remembers one request, so of two made together it would
+            // answer the second twice and the first never.
+            request.grant(request.getResources());
+        } else if (prompting) {
+            // Android cancels a second prompt with an empty answer, which Capacitor reads as a yes.
+            request.deny();
+        } else {
+            prompting = true;
+            // Capacitor shows the Android runtime prompt, then grants or denies this request.
+            super.onPermissionRequest(new Prompted(request));
         }
-        // Capacitor shows the Android runtime prompt, then grants or denies this request.
-        super.onPermissionRequest(request);
     }
 
     @Override
     public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
         callback.invoke(origin, false, false);
+    }
+
+    /** The request as Capacitor gets it, so that this client learns when the prompt is answered. */
+    private final class Prompted extends PermissionRequest {
+
+        private final PermissionRequest request;
+
+        Prompted(PermissionRequest request) {
+            this.request = request;
+        }
+
+        @Override
+        public Uri getOrigin() {
+            return request.getOrigin();
+        }
+
+        @Override
+        public String[] getResources() {
+            return request.getResources();
+        }
+
+        @Override
+        public void grant(String[] resources) {
+            prompting = false;
+            request.grant(resources);
+        }
+
+        @Override
+        public void deny() {
+            prompting = false;
+            request.deny();
+        }
     }
 }
