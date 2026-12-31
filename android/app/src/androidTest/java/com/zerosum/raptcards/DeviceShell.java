@@ -36,9 +36,10 @@ import org.junit.rules.ExternalResource;
 /**
  * Drives the installed app on a device or emulator.
  *
- * <p>The WebView's traffic goes to a closed port, so no test reaches raptcards.com and every page
- * from the network fails the same way, while the bundled retry page still loads. The app's own
- * WebViewClient keeps doing the work: the recorder around it only notes what it was asked.
+ * <p>The WebView's traffic goes to a closed port, so WebView traffic never reaches the site in this
+ * job: every page from the network fails the same way, while the bundled retry page still loads.
+ * Only the WebView is cut off, not the rest of the emulator. The app's own WebViewClient keeps
+ * doing the work: the recorder around it only notes what it was asked.
  */
 final class DeviceShell extends ExternalResource {
 
@@ -221,7 +222,7 @@ final class DeviceShell extends ExternalResource {
         }
     }
 
-    /** Passes every callback the app overrides on to the app's client. */
+    /** Passes on to the app's client every callback it overrides, except the one only Android 6 calls. */
     static final class Recorder extends WebViewClient {
 
         /** Main frame addresses that failed to load, oldest first. */
