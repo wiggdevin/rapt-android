@@ -6,6 +6,8 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebView;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebChromeClient;
 
@@ -16,7 +18,7 @@ import com.getcapacitor.BridgeWebChromeClient;
 public class RaptWebChromeClient extends BridgeWebChromeClient {
 
     private final Context context;
-    /** A camera request is waiting for the answer to Android's prompt. */
+    /** A camera request or a capture input is waiting for the answer to Android's prompt. */
     private boolean prompting;
 
     public RaptWebChromeClient(Bridge bridge) {
@@ -29,7 +31,7 @@ public class RaptWebChromeClient extends BridgeWebChromeClient {
         final String origin = request.getOrigin() == null ? null : request.getOrigin().toString();
         if (!CameraPolicy.mayGrant(origin, request.getResources())) {
             request.deny();
-        } else if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+        } else if (holdsCamera()) {
             // Answered here: Capacitor remembers one request, so of two made together it would
             // answer the second twice and the first never.
             request.grant(request.getResources());
@@ -43,9 +45,37 @@ public class RaptWebChromeClient extends BridgeWebChromeClient {
         }
     }
 
+    /**
+     * A file input with {@code capture} asks for the camera permission too, through the same single
+     * slot in Capacitor, so it takes its turn with the page's own requests.
+     */
+    @Override
+    public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> files, FileChooserParams params) {
+        if (!params.isCaptureEnabled() || holdsCamera()) {
+            return super.onShowFileChooser(webView, files, params);
+        }
+        if (prompting) {
+            files.onReceiveValue(null);
+            return true;
+        }
+        prompting = true;
+        return super.onShowFileChooser(
+            webView,
+            chosen -> {
+                prompting = false;
+                files.onReceiveValue(chosen);
+            },
+            params
+        );
+    }
+
     @Override
     public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
         callback.invoke(origin, false, false);
+    }
+
+    private boolean holdsCamera() {
+        return context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
     }
 
     /** The request as Capacitor gets it, so that this client learns when the prompt is answered. */
@@ -70,7 +100,12 @@ public class RaptWebChromeClient extends BridgeWebChromeClient {
         @Override
         public void grant(String[] resources) {
             prompting = false;
-            request.grant(resources);
+            // Capacitor also says yes when Android cancels its prompt, so ask Android itself.
+            if (holdsCamera()) {
+                request.grant(resources);
+            } else {
+                request.deny();
+            }
         }
 
         @Override

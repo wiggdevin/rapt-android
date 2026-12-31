@@ -38,7 +38,9 @@ import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -614,13 +616,17 @@ public class AndroidWiringTest {
         }
     }
 
-    /** What Android does with the person's answer: free the screen for another prompt, then report it. */
-    private static void answerPrompt(Activity activity, int answer) {
+    /**
+     * What Android does when its prompt closes: free the screen for another, then report the
+     * result. No result at all is a prompt that Android cancelled.
+     */
+    private static void answerPrompt(Activity activity, int... result) {
         final ShadowActivity.PermissionsRequest prompt = shadowOf(activity).getLastRequestedPermission();
         assertArrayEquals(new String[] { Manifest.permission.CAMERA }, prompt.requestedPermissions);
         // Only the system's own reply path clears this, and calling the callback is not that path.
         ReflectionHelpers.setField(Activity.class, activity, "mHasCurrentPermissionsRequest", false);
-        activity.onRequestPermissionsResult(prompt.requestCode, prompt.requestedPermissions, new int[] { answer });
+        final String[] permissions = result.length == 0 ? new String[0] : prompt.requestedPermissions;
+        activity.onRequestPermissionsResult(prompt.requestCode, permissions, result);
         shadowOf(Looper.getMainLooper()).idle();
     }
 
@@ -628,7 +634,9 @@ public class AndroidWiringTest {
     public void theCameraWaitsForTheAnswerGivenToAndroid() {
         final MainActivity activity = launchedFromTheHomeScreen();
         final WebChromeClient client = activity.getBridge().getWebView().getWebChromeClient();
-        for (int answer : new int[] { PackageManager.PERMISSION_DENIED, PackageManager.PERMISSION_GRANTED }) {
+        // A refusal, then a cancelled prompt, then consent. Capacitor alone takes the second for a yes.
+        final int[][] results = { { PackageManager.PERMISSION_DENIED }, {}, { PackageManager.PERMISSION_GRANTED } };
+        for (int[] result : results) {
             final Asked camera = ask(client, "https://raptcards.com/", VIDEO);
             assertEquals(0, camera.answers);
 
@@ -638,13 +646,78 @@ public class AndroidWiringTest {
             assertNull(meanwhile.granted);
             assertEquals(0, camera.answers);
 
-            answerPrompt(activity, answer);
+            final boolean allowed = result.length == 1 && result[0] == PackageManager.PERMISSION_GRANTED;
+            if (allowed) {
+                // The reply below only carries the answer. This is the permission itself.
+                shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.CAMERA);
+            }
+            answerPrompt(activity, result);
 
             assertEquals(1, camera.answers);
-            assertEquals(answer == PackageManager.PERMISSION_DENIED, camera.denied);
-            assertEquals(answer == PackageManager.PERMISSION_GRANTED, camera.granted != null);
+            assertEquals(!allowed, camera.denied);
+            assertEquals(allowed, camera.granted != null);
             assertEquals(1, meanwhile.answers);
         }
+    }
+
+    /** A file input that asks for a new photo. */
+    private static final class Capture extends WebChromeClient.FileChooserParams {
+
+        @Override
+        public int getMode() {
+            return MODE_OPEN;
+        }
+
+        @Override
+        public String[] getAcceptTypes() {
+            return new String[] { "image/*" };
+        }
+
+        @Override
+        public boolean isCaptureEnabled() {
+            return true;
+        }
+
+        @Override
+        public CharSequence getTitle() {
+            return null;
+        }
+
+        @Override
+        public String getFilenameHint() {
+            return null;
+        }
+
+        @Override
+        public Intent createIntent() {
+            return new Intent(Intent.ACTION_GET_CONTENT);
+        }
+    }
+
+    @Test
+    public void theCameraAndACaptureInputNeverPromptTogether() {
+        final MainActivity activity = launchedFromTheHomeScreen();
+        final WebView webView = activity.getBridge().getWebView();
+        final WebChromeClient client = webView.getWebChromeClient();
+        final List<Uri[]> photos = new ArrayList<>();
+
+        // The input's prompt is up: the page's camera is refused and the input still waits.
+        client.onShowFileChooser(webView, photos::add, new Capture());
+        assertTrue(ask(client, "https://raptcards.com/", VIDEO).denied);
+        assertEquals(0, photos.size());
+        answerPrompt(activity, PackageManager.PERMISSION_DENIED);
+        assertEquals(1, photos.size());
+
+        // The page's prompt is up: the input gets nothing and the camera request still waits.
+        final Asked camera = ask(client, "https://raptcards.com/", VIDEO);
+        assertEquals(0, camera.answers);
+        client.onShowFileChooser(webView, photos::add, new Capture());
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(2, photos.size());
+        assertNull(photos.get(1));
+        assertEquals(0, camera.answers);
+        answerPrompt(activity, PackageManager.PERMISSION_DENIED);
+        assertEquals(1, camera.answers);
     }
 
     @Test
