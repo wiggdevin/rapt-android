@@ -33,7 +33,7 @@ base64 < upload.jks | tr -d '\n' | gh secret set RAPT_UPLOAD_KEYSTORE_BASE64 --e
 
 Set the three other signing secrets the same way with `gh secret set NAME --env play-release --repo wiggdevin/rapt-android`, which prompts for the value without echoing it.
 
-Custody: the keystore file and its passwords live in one place, the company password manager entry "Rapt Android upload key". Move `upload.jks` into that entry as an attachment and delete the local copy. Do not keep copies on laptops, drives or chat. If the upload key is lost or exposed, Play App Signing lets you register a new one through Play Console support.
+Custody: the keystore file and its passwords live in one place, the owner's vault. Move `upload.jks` there and delete the local copy. Do not keep copies on laptops, drives or chat. If the upload key is lost or exposed, Play App Signing lets you register a new one through Play Console support.
 
 ### 3. GitHub protected environment
 
