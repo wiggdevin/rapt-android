@@ -86,6 +86,7 @@ public class DeepLinkRouterTest {
             // The fragment starts at the first "#", and it ends the query.
             "#?session_id=cs_test_a1B2",
             "#foo?session_id=cs_test_a1B2",
+            "#top?session_id=cs_live_0",
             "?x=1#&session_id=cs_test_a1B2#end",
             "?session_id",
             "?session_id=",
